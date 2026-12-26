@@ -5,6 +5,8 @@
   "compatibility_date": "2026-12-01",
   // Conserva las variables que se escriban en la web de Cloudflare.
   "keep_vars": true,
+  "workers_dev": true,
+  "preview_urls": false,
   "build": { "command": "npm run build" },
   // El almacén y las tablas se crean solos. La base de datos se crea a mano,
   // porque el permiso para desplegar desde GitHub no incluye D1.

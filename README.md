@@ -118,6 +118,7 @@ cp .dev.vars.example .dev.vars   # y rellena los valores
 npm run dev                      # el panel en tu ordenador
 npm test                         # pruebas del servidor y de la cola
 npm run typecheck
+npm run deploy                   # instala los cambios en Cloudflare
 npm run walkthrough              # recorre el panel en un navegador con un Instagram simulado
 ```
 
