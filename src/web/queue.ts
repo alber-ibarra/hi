@@ -1,40 +1,63 @@
 import type { Post } from "../shared/types";
-import { dayLabel } from "./format";
+import { DAY_NAMES } from "./format";
 
-export type GroupKind = "failed" | "processing" | "bare" | "uploading" | "day" | "waiting";
+export type GroupKind = "failed" | "processing" | "bare" | "uploading" | "waiting";
 
+/** Videos que no tienen hora: piden algo o están en marcha. */
 export interface Group {
   kind: GroupKind;
-  title: string;
   posts: Post[];
 }
 
+export interface Day {
+  label: string;
+  date: Date;
+  /** `post` es `null` cuando el turno está libre. */
+  items: { time: number; post: Post | null }[];
+}
+
 const hasText = (post: Post) => post.caption !== "" || post.noCaption;
+export const needsText = (post: Post) => post.status === "queued" && post.scheduledAt === null && !hasText(post);
 
 /** Sigue el orden de la cola: tiene texto y no tiene fecha propia. */
 export const followsTimetable = (post: Post) =>
   post.status === "queued" && post.scheduledAt === null && hasText(post);
 
-/** Lo que pide atención va primero; después, cada día en orden. */
-export function groupQueue(posts: Post[], now: number): Group[] {
-  const groups = new Map<string, Group>();
-  const add = (kind: GroupKind, title: string, post: Post) => {
-    const group = groups.get(title) ?? { kind, title, posts: [] };
-    group.posts.push(post);
-    groups.set(title, group);
-  };
-  const pending = posts.filter((post) => post.status === "queued");
-  const bare = (post: Post) => post.scheduledAt === null && !hasText(post);
+const TESTS: Record<GroupKind, (post: Post) => boolean> = {
+  failed: (post) => post.status === "failed",
+  processing: (post) => post.status === "processing",
+  bare: needsText,
+  uploading: (post) => post.status === "uploading",
+  waiting: (post) => post.status === "queued" && !needsText(post) && post.expectedAt === null,
+};
 
-  for (const post of posts) if (post.status === "failed") add("failed", "No se han publicado", post);
-  for (const post of posts) if (post.status === "processing") add("processing", "Publicándose ahora", post);
-  for (const post of pending) if (bare(post)) add("bare", "Falta el texto", post);
-  for (const post of posts) if (post.status === "uploading") add("uploading", "Subiendo", post);
-  const timed = pending.filter((post) => !bare(post) && post.expectedAt !== null);
+export function arrange(posts: Post[], slots: number[], now: number): { groups: Group[]; week: Day[]; later: Post[] } {
+  const groups = (Object.keys(TESTS) as GroupKind[])
+    .map((kind) => ({ kind, posts: posts.filter(TESTS[kind]) }))
+    .filter((group) => group.posts.length > 0);
+
+  const today = new Date(now);
+  const week: Day[] = Array.from({ length: 7 }, (_, offset) => {
+    const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset);
+    const name = DAY_NAMES[date.getDay()]!;
+    const label = ["Hoy", "Mañana"][offset] ?? name.charAt(0).toUpperCase() + name.slice(1);
+    return { label, date, items: [] };
+  });
+  const dayOf = (time: number) => week.find((day) => day.date.toDateString() === new Date(time).toDateString());
+
+  const timed = posts.filter((post) => post.status === "queued" && !needsText(post) && post.expectedAt !== null);
   timed.sort((a, b) => a.expectedAt! - b.expectedAt!);
-  for (const post of timed) add("day", dayLabel(post.expectedAt!, now), post);
-  for (const post of pending) if (!bare(post) && post.expectedAt === null) add("waiting", "En espera", post);
-  return [...groups.values()];
+  const later: Post[] = [];
+  for (const post of timed) {
+    const day = dayOf(post.expectedAt!) ?? (post.expectedAt! <= now ? week[0] : undefined);
+    if (day) day.items.push({ time: post.expectedAt!, post });
+    else later.push(post);
+  }
+  // Solo los videos que siguen el horario ocupan turno; una fecha fija no.
+  const taken = new Set(timed.filter(followsTimetable).map((post) => post.expectedAt));
+  for (const time of slots) if (!taken.has(time)) dayOf(time)?.items.push({ time, post: null });
+  for (const day of week) day.items.sort((a, b) => a.time - b.time);
+  return { groups, week, later };
 }
 
 /** Nuevo orden de toda la cola tras llevar `id` al lugar de `target`. */

@@ -1,3 +1,4 @@
+import type { Post } from "../shared/types";
 import { MAX_VIDEO_BYTES, MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS, PART_BYTES } from "../shared/types";
 import { api, ApiError, messageOf, NO_CONNECTION } from "./api";
 
@@ -10,6 +11,8 @@ export interface Upload {
   preview: string;
   sent: number;
   error: string | null;
+  /** Ya está entero en el servidor; falta que el panel lo vea en la cola. */
+  done: boolean;
   parts: { partNumber: number; etag: string }[];
 }
 
@@ -20,7 +23,7 @@ const uploads = new Map<string, Upload>();
 const waiting: Upload[] = [];
 const listeners = new Set<() => void>();
 let running = 0;
-let onFinished: (accountId: string) => void = () => {};
+let onFinished = () => {};
 
 const changed = () => listeners.forEach((listener) => listener());
 
@@ -29,17 +32,25 @@ export const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 export const uploadOf = (postId: string) => uploads.get(postId);
-export const isUploading = () => uploads.size > 0;
-export const whenFinished = (callback: (accountId: string) => void) => {
+export const isUploading = () => [...uploads.values()].some((upload) => !upload.done);
+export const whenFinished = (callback: () => void) => {
   onFinished = callback;
 };
 
 export function forget(postId: string) {
   const upload = uploads.get(postId);
   if (!upload) return;
-  URL.revokeObjectURL(upload.preview);
   uploads.delete(postId);
   changed();
+  // Con margen, para que la pantalla deje de usar la copia antes de soltarla.
+  setTimeout(() => URL.revokeObjectURL(upload.preview), 5000);
+}
+
+/** Olvida las subidas terminadas cuyo video ya aparece en la cola. */
+export function settle(posts: Post[]) {
+  for (const post of posts) {
+    if (post.status !== "uploading" && uploads.get(post.id)?.done) forget(post.id);
+  }
 }
 
 /** Duración en segundos, o `null` si este navegador no sabe leer el video. */
@@ -49,6 +60,7 @@ function durationOf(url: string): Promise<number | null> {
     const finish = (value: number | null) => {
       clearTimeout(timer);
       video.removeAttribute("src");
+      video.load();
       resolve(value);
     };
     const timer = setTimeout(() => finish(null), 5000);
@@ -77,7 +89,7 @@ export async function addFiles(accountId: string, files: File[], onAdded: () => 
       const problem = await problemWith(file, preview);
       if (problem) throw new ApiError(problem, 0);
       const { id } = await api<{ id: string }>("POST", `/accounts/${accountId}/posts`, { filename: file.name, size: file.size });
-      const upload: Upload = { postId: id, accountId, file, preview, sent: 0, error: null, parts: [] };
+      const upload: Upload = { postId: id, accountId, file, preview, sent: 0, error: null, done: false, parts: [] };
       uploads.set(id, upload);
       waiting.push(upload);
       changed();
@@ -118,8 +130,8 @@ async function run(upload: Upload) {
       upload.parts.push(await sendPart(upload, number));
     }
     await api("POST", `/posts/${upload.postId}/complete`, { parts: upload.parts });
-    forget(upload.postId);
-    onFinished(upload.accountId);
+    upload.done = true;
+    onFinished();
   } catch (error) {
     if (!uploads.has(upload.postId)) return;
     upload.error = messageOf(error);

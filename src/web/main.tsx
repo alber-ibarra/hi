@@ -1,4 +1,4 @@
-import "@fontsource-variable/archivo/wdth.css";
+import "@fontsource-variable/onest/wght.css";
 import "./styles.css";
 import { render } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
@@ -6,18 +6,14 @@ import type { AccountDetail, PanelState } from "../shared/types";
 import { api, ApiError, messageOf, whenSignedOut } from "./api";
 import { AccountView } from "./components/AccountView";
 import { Login } from "./components/Login";
-import { hasDrafts, type Act } from "./components/PostRow";
-import { colorOf, Rail } from "./components/Rail";
+import { hasDrafts, type Act } from "./components/Editor";
+import { Notice, type NoticeData } from "./components/Notice";
 import { Setup } from "./components/Setup";
-import { addFiles, isUploading, subscribe, whenFinished } from "./uploads";
-
-interface Notice {
-  kind: "ok" | "error";
-  text: string;
-}
+import { Ring, Stories } from "./components/Stories";
+import { addFiles, isUploading, settle, subscribe, whenFinished } from "./uploads";
 
 /** Aviso que deja el servidor al volver de Instagram; se lee una sola vez. */
-function takeNotice(): Notice | null {
+function takeNotice(): NoticeData | null {
   const cookie = document.cookie.split("; ").find((part) => part.startsWith("aviso="));
   if (!cookie) return null;
   document.cookie = "aviso=; path=/; max-age=0; secure";
@@ -34,7 +30,7 @@ function Panel({ onLeave }: { onLeave: () => void }) {
   const [state, setState] = useState<PanelState | null>(null);
   const [detail, setDetail] = useState<AccountDetail | null>(null);
   const [wanted, setWanted] = useState(inHash);
-  const [notice, setNotice] = useState<Notice | null>(takeNotice);
+  const [notice, setNotice] = useState<NoticeData | null>(takeNotice);
   const [now, setNow] = useState(Date.now());
   const [, redraw] = useState(0);
   const latest = useRef(0);
@@ -48,6 +44,7 @@ function Panel({ onLeave }: { onLeave: () => void }) {
     if (turn !== latest.current) return;
     setState(next);
     setDetail(opened);
+    settle(opened?.posts ?? []);
     setNow(Date.now());
   }, []);
 
@@ -109,13 +106,13 @@ function Panel({ onLeave }: { onLeave: () => void }) {
   return (
     <div class="panel">
       {state.accounts.length > 0 && (
-        <Rail accounts={state.accounts} selected={detail?.account.id ?? null} now={now} onLeave={onLeave} />
+        <Stories accounts={state.accounts} selected={detail?.account.id ?? null} now={now} onLeave={onLeave} />
       )}
       {detail && (
         <AccountView
           key={detail.account.id}
           detail={detail}
-          color={colorOf(index)}
+          index={index}
           now={now}
           act={act}
           onFiles={(files) =>
@@ -130,6 +127,7 @@ function Panel({ onLeave }: { onLeave: () => void }) {
       )}
       {!detail && !state.missing.length && (
         <main class="gate">
+          <span class="mark"><Ring id="primera" count={5} index={0} /></span>
           <h1>Conecta tu primera cuenta</h1>
           <p>
             Inicia sesión en Instagram con la cuenta que quieras añadir y acepta los permisos. Repítelo con cada una:
@@ -139,12 +137,7 @@ function Panel({ onLeave }: { onLeave: () => void }) {
           <p class="hint">Tiene que ser una cuenta profesional y estar añadida como tester en tu app de Meta.</p>
         </main>
       )}
-      {notice && (
-        <div class={`notice ${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>
-          {notice.text}
-          <button class="link" onClick={() => setNotice(null)}>Cerrar</button>
-        </div>
-      )}
+      {notice && <Notice notice={notice} onClose={() => setNotice(null)} />}
     </div>
   );
 }

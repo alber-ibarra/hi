@@ -1,30 +1,51 @@
+import { CircleAlert, Clock, Ellipsis, ExternalLink, Pause, Play, Upload } from "lucide-preact";
 import { useRef, useState } from "preact/hooks";
 import type { Account, AccountDetail, Post } from "../../shared/types";
 import { api } from "../api";
-import { describeSchedule, whenLabel } from "../format";
-import { followsTimetable, groupQueue, moved, type Group } from "../queue";
+import { describeSchedule, untilLabel, whenLabel } from "../format";
+import { arrange, followsTimetable, moved, needsText, type GroupKind } from "../queue";
+import { toneStyle } from "../tones";
+import { Card, Cover, FreeTurn } from "./Card";
 import { Confirm } from "./Dialog";
-import { PostRow, type Act } from "./PostRow";
+import { Editor, type Act } from "./Editor";
 import { ScheduleDialog } from "./ScheduleDialog";
 
-function hintFor(group: Group, account: Account): string | null {
-  if (group.kind === "bare") return "Sin texto no entran en el horario.";
-  if (group.kind !== "waiting") return null;
-  if (account.status === "disconnected") return "Saldrán cuando vuelvas a conectar la cuenta.";
-  if (account.paused) return "Saldrán cuando reanudes la cuenta.";
-  return "Elige un horario para que salgan solos.";
+const TITLES: Record<GroupKind, string> = {
+  failed: "No se han publicado",
+  processing: "Publicándose",
+  bare: "Falta el texto",
+  uploading: "Subiendo",
+  waiting: "En espera",
+};
+
+/** Hasta cuándo hay videos: lo que de verdad se quiere saber de una cola. */
+function runway(account: Account, posts: Post[], now: number): string {
+  if (account.status === "disconnected") return "Nada saldrá hasta que la conectes otra vez.";
+  if (account.paused) return "En pausa. No sale nada hasta que la reanudes.";
+  const times = posts.filter((post) => post.status === "queued").map((post) => post.expectedAt ?? 0);
+  const last = Math.max(0, ...times);
+  if (last) return `Tienes videos hasta ${untilLabel(last, now)}.`;
+  if (times.length) return account.schedule ? "Escribe el texto de los videos para que entren en el calendario." : "Elige un horario para que los videos salgan solos.";
+  return "No hay videos en cola.";
 }
 
 function Published({ posts, now }: { posts: Post[]; now: number }) {
   return (
-    <section class="group">
+    <section class="published">
       <h2>Publicados</h2>
-      <ul class="published">
+      <ul>
         {posts.map((post) => (
           <li key={post.id}>
-            <span class="published-when">{whenLabel(post.publishedAt!, now)}</span>
-            <span class="published-text">{post.caption || post.filename}</span>
-            {post.permalink && <a href={post.permalink} target="_blank" rel="noreferrer">Ver en Instagram</a>}
+            <span class="mini"><Cover post={post} /></span>
+            <span class="published-text">
+              <span>{post.caption || post.filename}</span>
+              <small>{whenLabel(post.publishedAt!, now)}</small>
+            </span>
+            {post.permalink && (
+              <a class="icon-button" href={post.permalink} target="_blank" rel="noreferrer" aria-label="Ver en Instagram" title="Ver en Instagram">
+                <ExternalLink />
+              </a>
+            )}
           </li>
         ))}
       </ul>
@@ -34,27 +55,39 @@ function Published({ posts, now }: { posts: Post[]; now: number }) {
 
 export function AccountView(props: {
   detail: AccountDetail;
-  color: string;
+  index: number;
   now: number;
   act: Act;
   onFiles: (files: File[]) => void;
 }) {
-  const { detail: { account, posts }, act } = props;
-  const [editing, setEditing] = useState(false);
-  const [removing, setRemoving] = useState(false);
+  const { detail: { account, posts, slots }, act, now } = props;
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [window_, setWindow] = useState<"schedule" | "remove" | null>(null);
   const [dropping, setDropping] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const path = `/accounts/${account.id}`;
-  const groups = groupQueue(posts, props.now);
+  const { groups, week, later } = arrange(posts, slots, now);
   const published = posts.filter((post) => post.status === "published");
   const order = posts.filter(followsTimetable).map((post) => post.id);
   const timetable = describeSchedule(account.schedule);
+  const opened = posts.find((post) => post.id === openId && post.status !== "published");
+  const place = opened ? order.indexOf(opened.id) : -1;
+  const nextBare = posts.find((post) => post.id !== openId && needsText(post));
+  const disconnected = account.status === "disconnected";
+  const hasWeek = week.some((day) => day.items.length > 0);
+  const empty = posts.every((post) => post.status === "published");
   const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files") ?? false;
+
+  const pick = () => picker.current?.click();
+  const move = (id: string, target: string) => void act(() => api("PUT", `${path}/order`, { ids: moved(posts, id, target) }));
+  const card = (post: Post, dated = false) => (
+    <Card key={post.id} post={post} now={now} dated={dated} onOpen={() => setOpenId(post.id)} onMove={move} />
+  );
 
   return (
     <main
       class="account"
-      style={{ "--account": props.color }}
+      style={toneStyle(props.index)}
       onDragOver={(event) => {
         if (!hasFiles(event)) return;
         event.preventDefault();
@@ -70,31 +103,37 @@ export function AccountView(props: {
         props.onFiles([...event.dataTransfer!.files]);
       }}
     >
-      <header class="band">
+      <div class="heading">
         <div>
           <h1>{account.username}</h1>
-          <p>
-            {account.status === "disconnected"
-              ? "Instagram ha retirado el permiso. Nada saldrá en esta cuenta hasta que la conectes otra vez."
-              : account.paused
-                ? `En pausa. ${timetable ?? "Sin horario"}.`
-                : (timetable ?? "Sin horario: los videos no salen solos todavía.")}
-          </p>
+          <p>{runway(account, posts, now)}</p>
         </div>
         <div class="buttons">
-          {account.status === "disconnected" && <a class="button solid" href="/api/instagram/connect">Volver a conectar</a>}
-          <button class={account.status === "disconnected" ? "button" : "button solid"} onClick={() => picker.current?.click()}>
-            Subir videos
+          <button class="button timetable" onClick={() => setWindow("schedule")} aria-label={timetable ? `Cambiar horario. ${timetable}` : "Elegir horario"}>
+            <Clock />
+            <span>{timetable ?? "Elegir horario"}</span>
           </button>
-          <button class="button" onClick={() => setEditing(true)}>{timetable ? "Cambiar horario" : "Elegir horario"}</button>
           <button
             class="button"
             onClick={() =>
               act(() => api("PATCH", path, { paused: !account.paused }), account.paused ? "Cuenta reanudada." : "Cuenta en pausa.")
             }
           >
+            {account.paused ? <Play /> : <Pause />}
             {account.paused ? "Reanudar" : "Pausar"}
           </button>
+          <button class="button primary" onClick={pick}><Upload />Subir videos</button>
+          <details class="menu">
+            <summary class="icon-button" aria-label="Más opciones"><Ellipsis /></summary>
+            <button
+              onClick={(event) => {
+                event.currentTarget.closest("details")!.open = false;
+                setWindow("remove");
+              }}
+            >
+              Quitar del panel
+            </button>
+          </details>
           <input
             ref={picker}
             type="file"
@@ -108,59 +147,99 @@ export function AccountView(props: {
             }}
           />
         </div>
-      </header>
+      </div>
 
-      {!groups.length && (
-        <button class="invite" onClick={() => picker.current?.click()}>
-          <strong>Arrastra aquí los videos de @{account.username}</strong>
-          <span>o elígelos de tu dispositivo. MP4 o MOV, hasta 300 MB y 15 minutos cada uno.</span>
-        </button>
+      {disconnected && (
+        <div class="callout alert">
+          <CircleAlert />
+          <span>Instagram ha retirado el permiso de esta cuenta. Tus videos siguen aquí.</span>
+          <a class="button" href="/api/instagram/connect">Volver a conectar</a>
+        </div>
       )}
-      {groups.map((group) => {
-        const hint = hintFor(group, account);
-        return (
-          <section class={`group ${group.kind}`} key={group.title}>
-            <h2>{group.title}{hint && <small>{hint}</small>}</h2>
-            <ul>
-              {group.posts.map((post) => {
-                const place = order.indexOf(post.id);
-                return (
-                  <PostRow
-                    key={post.id}
-                    post={post}
-                    username={account.username}
-                    act={act}
-                    previous={order[place - 1] ?? null}
-                    following={place < 0 ? null : (order[place + 1] ?? null)}
-                    onMove={(id, target) => act(() => api("PUT", `${path}/order`, { ids: moved(posts, id, target) }))}
-                  />
-                );
-              })}
-            </ul>
+
+      {groups.length > 0 && (
+        <div class="tray">
+          {groups.map((group) => (
+            <section key={group.kind} class={group.kind}>
+              <h2>{TITLES[group.kind]}</h2>
+              <div class="cards">{group.posts.map((post) => card(post))}</div>
+            </section>
+          ))}
+        </div>
+      )}
+
+      {hasWeek && (
+        <div class="week">
+          {week.map((day, index) => (
+            <section key={day.date.getTime()} class={`day${index === 0 ? " today" : ""}${day.items.length ? "" : " blank"}`}>
+              <h2>
+                {day.label}
+                <small>{day.date.toLocaleDateString("es", { day: "numeric", month: "short" })}</small>
+              </h2>
+              {day.items.map(({ time, post }) => (post ? card(post) : <FreeTurn key={time} time={time} onPick={pick} />))}
+            </section>
+          ))}
+        </div>
+      )}
+
+      {later.length > 0 && (
+        <div class="tray">
+          <section>
+            <h2>Más adelante</h2>
+            <div class="cards">{later.map((post) => card(post, true))}</div>
           </section>
-        );
-      })}
-      {published.length > 0 && <Published posts={published} now={props.now} />}
-      <footer>
-        <button class="link" onClick={() => setRemoving(true)}>Quitar @{account.username} del panel</button>
-      </footer>
+        </div>
+      )}
+
+      {empty && !hasWeek && (
+        <div class="start">
+          <button onClick={pick}>
+            <Upload />
+            <strong>Sube los videos de @{account.username}</strong>
+            <span>Arrástralos aquí o elígelos. MP4 o MOV, hasta 300 MB y 15 minutos cada uno.</span>
+          </button>
+          {!timetable && (
+            <button onClick={() => setWindow("schedule")}>
+              <Clock />
+              <strong>Elige a qué horas publica</strong>
+              <span>Saldrá un video en cada turno, en el orden que tú quieras.</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {published.length > 0 && <Published posts={published} now={now} />}
 
       {dropping && <div class="drop">Suelta los videos para @{account.username}</div>}
-      {editing && (
+      {opened && (
+        <Editor
+          key={opened.id}
+          post={opened}
+          account={account}
+          act={act}
+          now={now}
+          previous={order[place - 1] ?? null}
+          following={place < 0 ? null : (order[place + 1] ?? null)}
+          onMove={move}
+          onNext={needsText(opened) && nextBare ? () => setOpenId(nextBare.id) : null}
+          onClose={() => setOpenId((current) => (current === opened.id ? null : current))}
+        />
+      )}
+      {window_ === "schedule" && (
         <ScheduleDialog
           account={account}
           onSave={(schedule) => act(() => api("PATCH", path, { schedule }), "Horario guardado.")}
-          onClose={() => setEditing(false)}
+          onClose={() => setWindow(null)}
         />
       )}
-      {removing && (
+      {window_ === "remove" && (
         <Confirm
           title={`¿Quitar @${account.username}?`}
           text="Se borrarán del panel sus videos en cola y su historial. Lo que ya está en Instagram no cambia."
           action="Quitar cuenta"
           danger
           onConfirm={() => act(() => api("DELETE", path), `@${account.username} ya no está en el panel.`)}
-          onClose={() => setRemoving(false)}
+          onClose={() => setWindow(null)}
         />
       )}
     </main>

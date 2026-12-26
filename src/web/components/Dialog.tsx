@@ -1,7 +1,8 @@
+import { X } from "lucide-preact";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 
-export function Dialog(props: { title: string; onClose: () => void; children: ComponentChildren }) {
+export function Dialog(props: { title: string; wide?: boolean; onClose: () => void; children: ComponentChildren }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
@@ -9,12 +10,18 @@ export function Dialog(props: { title: string; onClose: () => void; children: Co
   return (
     <dialog
       ref={ref}
+      class={props.wide ? "wide" : undefined}
       aria-label={props.title}
       onClose={props.onClose}
       onClick={(event) => event.target === ref.current && ref.current?.close()}
     >
       <div class="dialog-body">
-        <h2>{props.title}</h2>
+        <header>
+          <h2>{props.title}</h2>
+          <button type="button" class="icon-button" aria-label="Cerrar ventana" onClick={() => ref.current?.close()}>
+            <X />
+          </button>
+        </header>
         {props.children}
       </div>
     </dialog>
@@ -32,8 +39,10 @@ export function Confirm(props: {
   return (
     <Dialog title={props.title} onClose={props.onClose}>
       <p>{props.text}</p>
-      <div class="buttons">
+      <div class="buttons end">
+        <button type="button" class="button" onClick={props.onClose}>Cancelar</button>
         <button
+          type="button"
           class={props.danger ? "button danger" : "button primary"}
           onClick={() => {
             props.onConfirm();
@@ -41,9 +50,6 @@ export function Confirm(props: {
           }}
         >
           {props.action}
-        </button>
-        <button class="button" onClick={props.onClose}>
-          Cancelar
         </button>
       </div>
     </Dialog>

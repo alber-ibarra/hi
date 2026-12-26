@@ -36,6 +36,12 @@ export const timeLabel = (ms: number) =>
 
 export const whenLabel = (ms: number, now: number) => `${dayLabel(ms, now)}, ${timeLabel(ms)}`;
 
+/** Para seguir a "hasta": "mañana a las 12:00", "el jueves 14 de enero a las 12:00". */
+export function untilLabel(ms: number, now: number): string {
+  const day = dayLabel(ms, now).toLowerCase();
+  return `${day === "hoy" || day === "mañana" ? day : `el ${day}`} a las ${timeLabel(ms)}`;
+}
+
 /** Valor para un campo `datetime-local`, en hora del navegador. */
 export function toLocalInput(ms: number): string {
   const date = new Date(ms);

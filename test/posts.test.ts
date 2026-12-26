@@ -109,6 +109,17 @@ describe("cola", () => {
     expect((await find(ana, first!)).expectedAt).toBeNull();
   });
 
+  test("lists the turns of the coming week, and none while paused", async () => {
+    await open(`/api/accounts/${ana}`, send("PATCH", { schedule }));
+    const { slots } = await detail(ana);
+    expect(slots).toHaveLength(7);
+    expect(slots[0]).toBeGreaterThan(Date.now());
+    expect(slots[6] - slots[0]).toBe(6 * 86_400_000);
+    await open(`/api/accounts/${ana}`, send("PATCH", { paused: true }));
+    expect((await detail(ana)).slots).toEqual([]);
+    expect((await detail(bea)).slots).toEqual([]);
+  });
+
   test("reordering changes the order and ignores videos from another account", async () => {
     const [a, b, c] = [(await upload(ana)).id, (await upload(ana)).id, (await upload(ana)).id];
     const other = (await upload(bea)).id;

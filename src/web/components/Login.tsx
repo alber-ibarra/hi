@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks";
 import { api, messageOf } from "../api";
+import { Ring } from "./Stories";
 
 export function Login(props: { onEnter: () => void }) {
   const [error, setError] = useState("");
@@ -21,6 +22,7 @@ export function Login(props: { onEnter: () => void }) {
   return (
     <main class="gate">
       <form onSubmit={enter}>
+        <span class="mark"><Ring id="entrar" count={5} index={0} /></span>
         <h1>Panel de Instagram</h1>
         <label for="password">Contraseña</label>
         <input id="password" name="password" type="password" autocomplete="current-password" required autofocus />

@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startFakeInstagram } from "./fake-instagram.mjs";
+import { SCENES } from "./scenes.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const PORT = 8799;
@@ -18,21 +19,27 @@ const work = mkdtempSync(join(tmpdir(), "panel-"));
 const shots = process.argv[2] ?? join(work, "capturas");
 mkdirSync(shots, { recursive: true });
 
-function video(name, color, seconds, extra = []) {
+const browser = await chromium.launch();
+
+/** Un video de prueba a partir de una de las portadas dibujadas. */
+async function video(page, name, scene, seconds, extra = []) {
+  const picture = join(work, `${name}.png`);
+  await page.setContent(`<body style="margin:0">${SCENES[scene]}</body>`);
+  await page.screenshot({ path: picture });
   const path = join(work, name);
-  execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "lavfi", "-i", `color=${color}:s=540x960:r=24:d=${seconds}`, ...extra, "-pix_fmt", "yuv420p", "-movflags", "+faststart", path]);
+  execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-loop", "1", "-r", "24", "-t", String(seconds), "-i", picture, "-preset", "ultrafast", ...extra, "-pix_fmt", "yuv420p", "-movflags", "+faststart", path]);
   return path;
 }
 const hash = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
 
-const files = {
-  sopa: video("sopa.mp4", "0xd9822b", 4),
-  pan: video("pan.mp4", "0xc9a26b", 4),
-  arroz: video("arroz.mp4", "0x9c3d2e", 4),
-  // Con ruido, para superar los 10 MB y obligar a subir en varias partes.
-  monte: video("IMG_2041.MOV", "0x3c6e57", 6, ["-vf", "noise=alls=60:allf=t", "-preset", "ultrafast", "-b:v", "22M", "-minrate", "22M"]),
-  corto: video("corto.mp4", "0x222222", 1),
-};
+const studio = await browser.newPage({ viewport: { width: 540, height: 960 } });
+const files = {};
+for (const scene of ["sopa", "pan", "arroz", "huevo", "limon", "tacos"]) files[scene] = await video(studio, `${scene}.mp4`, scene, 4);
+// Con grano, para superar los 10 MB y obligar a subir en varias partes.
+files.monte = await video(studio, "IMG_2041.MOV", "monte", 6, ["-vf", "noise=alls=14:allf=t", "-qp", "6"]);
+files.corto = await video(studio, "corto.mp4", "sopa", 1);
+await studio.close();
+assert.ok(readFileSync(files.monte).length > 11_000_000, "el video grande debe ocupar más de una parte");
 
 const instagram = await startFakeInstagram(IG_PORT);
 const vars = { ADMIN_PASSWORD: PASSWORD, APP_SECRET: "x".repeat(40), IG_APP_ID: "1", IG_APP_SECRET: "s", IG_BASE_URL: `http://localhost:${IG_PORT}` };
@@ -56,23 +63,44 @@ async function until(check, what, tries = 90) {
   throw new Error(`No llegó a pasar: ${what}`);
 }
 
-const browser = await chromium.launch();
 try {
   await until(() => fetch(`${URL_}/api/session`).then((r) => r.ok, () => false), "arrancar el panel", 40);
-  const page = await browser.newPage({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 2, locale: "es-ES" });
+  const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: 2, locale: "es-ES", colorScheme: "light" });
   const problems = [];
   page.on("pageerror", (error) => problems.push(String(error)));
   page.on("console", (message) => message.type() === "error" && problems.push(message.text()));
-  const shot = (name) => page.screenshot({ path: join(shots, `${name}.png`) });
-  const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
-  const row = (file) => page.locator("li.post", { has: page.getByLabel(`Texto de ${file}`) });
-  const group = (title) => page.locator("section.group", { has: page.getByRole("heading", { name: title }) });
-  const upload = (...paths) => page.locator('input[type="file"]').setInputFiles(paths);
-  const write = async (file, text) => {
-    await row(file).getByRole("textbox").fill(text);
-    await button("Guardar texto", row(file)).click();
-    await button("Guardar texto", row(file)).waitFor({ state: "detached" });
+  // Ninguna subida se corta en este recorrido: decir lo contrario, aunque sea un instante, es un fallo.
+  await page.addInitScript(() => {
+    new MutationObserver(() => {
+      if (document.querySelector(".badge.alert")?.textContent === "Subida parada") console.error("falsa alarma: Subida parada");
+    }).observe(document, { childList: true, subtree: true, characterData: true });
+  });
+  const started = Date.now();
+  const shot = async (name, options = {}) => {
+    console.log(`${Math.round((Date.now() - started) / 1000)} s  ${name}`);
+    await page.waitForFunction(() => [...document.querySelectorAll("video")].every((video) => video.readyState >= 2 || video.error));
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: join(shots, `${name}.png`), ...options });
   };
+  const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
+  const card = (file, scope = page) => scope.getByRole("button", { name: `Abrir ${file}`, exact: true });
+  const section = (title) => page.locator("section", { has: page.getByRole("heading", { name: title }) });
+  const story = (name) => page.locator(".story", { hasText: name });
+  const editor = page.locator("dialog.wide");
+  const upload = (...paths) => page.locator('input[type="file"]').setInputFiles(paths);
+  const said = (text) => page.locator(".notice", { hasText: text }).waitFor();
+  const openAccount = async (name) => {
+    await story(name).click();
+    await page.getByRole("heading", { level: 1, name }).waitFor();
+  };
+  const publishNow = async (file, action = "Publicar ahora") => {
+    await card(file).click();
+    await button(action, editor).click();
+    await button("Publicar").click();
+  };
+  /** Primeros videos del calendario, en orden. */
+  const calendar = () => page.locator(".week .card").evaluateAll((cards) => cards.map((item) => item.getAttribute("aria-label").replace("Abrir ", "")));
+  const startsWith = (...names) => until(async () => (await calendar()).join().startsWith(names.join()), `calendario: ${names}`, 10);
 
   // Entrar
   await page.goto(URL_);
@@ -87,102 +115,127 @@ try {
 
   // Conectar cinco cuentas
   for (const name of ["cocina_lenta", "rutas.norte", "taller_mimbre", "gatos.del.puerto", "vinilos_y_mas"]) {
-    await page.getByRole("link", { name: "Conectar Instagram" }).click();
+    await page.locator('a[href="/api/instagram/connect"]').first().click();
     await page.getByRole("heading", { level: 1, name }).waitFor();
-    await page.getByText(`@${name} está conectada.`).waitFor();
+    await said(`@${name} está conectada.`);
   }
-  await page.locator(".tile").nth(4).waitFor();
-  assert.equal(await page.locator(".tile").count(), 5);
-
-  // Cada cuenta, sus videos
-  await page.locator(".tile", { hasText: "rutas.norte" }).click();
-  await page.getByRole("heading", { level: 1, name: "rutas.norte" }).waitFor();
+  await page.locator(".story:not(.add)").nth(4).waitFor();
+  assert.equal(await page.locator(".story:not(.add)").count(), 5);
   await shot("03-cuenta-vacia");
+
+  // Cada cuenta, sus videos. En esta, uno grande y a la próxima hora en punto.
+  await openAccount("rutas.norte");
   await upload(files.monte);
-  await group("Falta el texto").getByLabel("Texto de IMG_2041.MOV").waitFor({ timeout: 60_000 });
-  await write("IMG_2041.MOV", "Amanecer en el monte");
+  await card("IMG_2041.MOV", section("Falta el texto")).waitFor({ timeout: 60_000 });
+  await card("IMG_2041.MOV").click();
+  await editor.getByLabel("Texto", { exact: true }).fill("Amanecer en el monte");
+  await button("Guardar", editor).click();
+  await editor.waitFor({ state: "detached" });
   await button("Elegir horario").click();
-  // El próximo minuto en punto, con margen para guardar el horario.
   const soon = new Date(Date.now() + 60_000 + (new Date().getSeconds() < 50 ? 0 : 10_000));
   await button(/Quitar las 19:00/).click();
   await page.getByLabel("Hora 1").fill(soon.toTimeString().slice(0, 5));
   await button("Guardar horario").click();
-  await page.getByText("Horario guardado.").waitFor();
+  await said("Horario guardado.");
 
-  await page.locator(".tile", { hasText: "cocina_lenta" }).click();
-  await page.getByRole("heading", { level: 1, name: "cocina_lenta" }).waitFor();
-  assert.equal(await page.getByLabel("Texto de IMG_2041.MOV").count(), 0, "los videos no se mezclan entre cuentas");
-  await upload(files.sopa, files.pan, files.arroz, files.corto);
-  await page.getByText("corto.mp4: dura menos de 3 segundos").waitFor();
-  await group("Falta el texto").getByLabel("Texto de arroz.mp4").waitFor();
+  await openAccount("cocina_lenta");
+  assert.equal(await card("IMG_2041.MOV").count(), 0, "los videos no se mezclan entre cuentas");
+  await upload(files.sopa, files.pan, files.arroz, files.huevo, files.limon, files.tacos, files.corto);
+  await said("corto.mp4: dura menos de 3 segundos");
+  await until(async () => (await section("Falta el texto").locator(".card").count()) === 6, "subir seis videos", 20);
   await shot("04-falta-texto");
-  await write("sopa.mp4", "Sopa de cebolla en 3 pasos 🧅\n#recetas #sopa");
-  await write("pan.mp4", "Pan de masa madre sin amasar");
-  await write("arroz.mp4", "El arroz con leche de mi abuela");
+
+  // Escribir los textos seguidos, sin volver a abrir cada video
+  await card("sopa.mp4").click();
+  for (const [file, text] of [
+    ["sopa.mp4", "Sopa de cebolla en 3 pasos 🧅\n#recetas #sopa"],
+    ["pan.mp4", "Pan de masa madre sin amasar"],
+    ["arroz.mp4", "El arroz con leche de mi abuela"],
+    ["huevo.mp4", "El huevo frito perfecto, con puntilla"],
+    ["limon.mp4", "Limonada con hierbabuena"],
+    ["tacos.mp4", "Tacos de verduras para el lunes"],
+  ]) {
+    await editor.getByRole("heading", { name: file }).waitFor();
+    await editor.getByLabel("Texto", { exact: true }).fill(text);
+    if (file === "sopa.mp4") await shot("05-editor");
+    await button(file === "tacos.mp4" ? "Guardar" : "Guardar y seguir", editor).click();
+  }
+  await editor.waitFor({ state: "detached" });
 
   // Horario y orden
   await button("Elegir horario").click();
-  await shot("05-horario");
+  await shot("06-horario");
   await button("Guardar horario").click();
-  await page.getByText("Todos los días a las 12:00 y 19:00").first().waitFor();
-  await button("Subir un puesto", row("pan.mp4")).click();
-  await until(async () => (await page.locator("li.post .filename").first().textContent()) === "pan.mp4", "cambiar el orden", 10);
-  await button("Cerrar").click().catch(() => {});
-  await shot("06-cola");
+  await startsWith("sopa.mp4", "pan.mp4", "arroz.mp4");
+  await card("pan.mp4").dragTo(card("sopa.mp4"));
+  await startsWith("pan.mp4", "sopa.mp4", "arroz.mp4");
+  await card("arroz.mp4").click();
+  await button("Adelantar un puesto", editor).click();
+  await startsWith("pan.mp4", "arroz.mp4", "sopa.mp4");
+  await button("Retrasar un puesto", editor).click();
+  await startsWith("pan.mp4", "sopa.mp4", "arroz.mp4");
+  await button("Cerrar ventana", editor).click();
+  await editor.waitFor({ state: "detached" });
+  await button("Cerrar aviso").click();
+  await shot("07-calendario");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot("08-calendario-oscuro");
+  await page.emulateMedia({ colorScheme: "light" });
 
-  // Arrastrar, fecha fija, ver, pausar
-  const first = async () => page.locator("li.post .filename").first().textContent();
-  await row("sopa.mp4").locator(".when").dragTo(row("pan.mp4"));
-  await until(async () => (await first()) === "sopa.mp4", "arrastrar", 10);
-  await row("pan.mp4").locator(".when").dragTo(row("sopa.mp4"));
-  await until(async () => (await first()) === "pan.mp4", "arrastrar de vuelta", 10);
+  // Un texto a medias no se pierde ni se publica
+  await card("tacos.mp4").click();
+  await editor.getByLabel("Texto", { exact: true }).fill("a medias");
+  await page.keyboard.press("Escape");
+  await card("tacos.mp4").getByText("Sin guardar").waitFor();
+  await card("tacos.mp4").click();
+  assert.equal(await editor.getByLabel("Texto", { exact: true }).inputValue(), "a medias");
+  await editor.getByLabel("Texto", { exact: true }).fill("Tacos de verduras para el lunes");
+  await page.keyboard.press("Escape");
+  await card("tacos.mp4").getByText("Sin guardar").waitFor({ state: "detached" });
+
+  // Fecha fija y vuelta al horario
   const far = new Date(Date.now() + 40 * 86_400_000);
   far.setHours(8, 15, 0, 0);
-  const local = new Date(far.getTime() - far.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-  await button("Poner fecha", row("pan.mp4")).click();
-  await page.getByLabel("Fecha y hora").fill(local);
-  await button("Guardar fecha").click();
-  await row("pan.mp4").getByText("fecha fija").waitFor();
-  assert.equal(await row("pan.mp4").locator("time").textContent(), "08:15");
-  assert.equal(await first(), "sopa.mp4");
-  await button("Volver a la cola", row("pan.mp4")).click();
-  await until(async () => (await first()) === "pan.mp4", "volver a la cola", 10);
-  await page.getByRole("button", { name: "Ver sopa.mp4" }).click();
-  await page.locator("dialog video").waitFor();
-  await page.keyboard.press("Escape");
-  await page.locator("dialog").waitFor({ state: "detached" });
+  await card("pan.mp4").click();
+  await editor.getByText("En una fecha fija").click();
+  await page.getByLabel("Fecha y hora").fill(new Date(far.getTime() - far.getTimezoneOffset() * 60_000).toISOString().slice(0, 16));
+  await button("Guardar", editor).click();
+  await card("pan.mp4", section("Más adelante")).getByText("08:15").waitFor();
+  await startsWith("sopa.mp4", "arroz.mp4");
+  await card("pan.mp4").click();
+  await editor.getByText("Por horario").click();
+  await button("Guardar", editor).click();
+  await startsWith("pan.mp4", "sopa.mp4", "arroz.mp4");
+
+  // Pausar
   await button("Pausar").click();
-  await group("En espera").getByText("Saldrán cuando reanudes la cuenta.").waitFor();
+  await until(async () => (await section("En espera").locator(".card").count()) === 6, "pausar", 10);
   await button("Reanudar").click();
-  await group("En espera").waitFor({ state: "detached" });
+  await startsWith("pan.mp4");
 
   // Publicar ahora, solo en esta cuenta
-  await button("Publicar ahora", row("arroz.mp4")).click();
-  await shot("07-confirmar");
-  await button("Publicar ahora", page.locator("dialog")).click();
-  await group("Publicándose ahora").waitFor();
+  await publishNow("arroz.mp4");
+  await section("Publicándose").waitFor();
   await until(async () => (await clock(), publishedBy("cocina_lenta").length === 1), "publicar ahora", 20);
   assert.deepEqual(publishedBy("cocina_lenta")[0], { person: "cocina_lenta", caption: "El arroz con leche de mi abuela", hash: hash(files.arroz) });
 
   // Una cuenta pierde el permiso; se explica y se puede reconectar
   instagram.revoked.add("cocina_lenta");
-  await page.locator(".tile", { hasText: "cocina_lenta" }).click();
-  await page.getByRole("heading", { level: 1, name: "cocina_lenta" }).waitFor();
-  await group("Publicados").getByRole("link", { name: "Ver en Instagram" }).waitFor();
-  await button("Publicar ahora", row("sopa.mp4")).click();
-  await button("Publicar ahora", page.locator("dialog")).click();
+  await openAccount("rutas.norte");
+  await openAccount("cocina_lenta");
+  await section("Publicados").getByRole("link", { name: "Ver en Instagram" }).waitFor();
+  await publishNow("sopa.mp4");
+  await said("La cuenta está desconectada");
+  await page.keyboard.press("Escape");
   await page.getByRole("link", { name: "Volver a conectar" }).waitFor();
-  await group("No se han publicado").getByText("La cuenta está desconectada").waitFor();
-  await shot("08-desconectada");
+  await card("sopa.mp4", section("No se han publicado")).waitFor();
+  await shot("09-desconectada");
   assert.equal(publishedBy("cocina_lenta").length, 1);
-
-  // Reconectar y reintentar
   instagram.revoked.clear();
   await page.getByRole("link", { name: "Volver a conectar" }).click();
-  await page.getByText("@cocina_lenta está conectada.").waitFor();
-  await button("Reintentar", row("sopa.mp4")).click();
-  await button("Publicar ahora", page.locator("dialog")).click();
-  await page.getByText("Publicándose en @cocina_lenta.").waitFor();
+  await said("@cocina_lenta está conectada.");
+  await publishNow("sopa.mp4", "Reintentar ahora");
+  await said("Publicándose en @cocina_lenta.");
   await until(async () => (await clock(), publishedBy("cocina_lenta").length === 2), "reintentar", 20);
   assert.equal(publishedBy("cocina_lenta")[1].caption, "Sopa de cebolla en 3 pasos 🧅\n#recetas #sopa");
 
@@ -192,28 +245,36 @@ try {
   assert.equal(instagram.published.length, 3);
 
   // Borrar un video y quitar una cuenta
-  await button("Borrar", row("pan.mp4")).click();
-  await button("Borrar video").click();
-  await row("pan.mp4").waitFor({ state: "detached" });
-  await page.locator(".tile", { hasText: "vinilos_y_mas" }).click();
-  await page.getByRole("heading", { level: 1, name: "vinilos_y_mas" }).waitFor();
-  await button("Quitar @vinilos_y_mas del panel").click();
+  await card("tacos.mp4").click();
+  await button("Borrar video", editor).click();
+  await button("Borrar").click();
+  await card("tacos.mp4").waitFor({ state: "detached" });
+  await openAccount("vinilos_y_mas");
+  await page.getByLabel("Más opciones").click();
+  await button("Quitar del panel").click();
   await button("Quitar cuenta").click();
-  await page.locator(".tile", { hasText: "vinilos_y_mas" }).waitFor({ state: "detached" });
-  assert.equal(await page.locator(".tile").count(), 4);
+  await story("vinilos_y_mas").waitFor({ state: "detached" });
+  assert.equal(await page.locator(".story:not(.add)").count(), 4);
 
   // Móvil
+  await openAccount("cocina_lenta");
   await page.setViewportSize({ width: 390, height: 844 });
-  await shot("09-movil");
+  await button("Cerrar aviso").click();
+  await shot("10-movil", { fullPage: true });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   assert.ok(overflow <= 0, `la página se sale ${overflow}px en móvil`);
-  await page.screenshot({ path: join(shots, "10-movil-completa.png"), fullPage: true });
+  await card("pan.mp4").click();
+  await shot("11-movil-editor");
+  const save = await button("Guardar", editor).boundingBox();
+  assert.ok(save.y + save.height <= 844, "los botones del editor deben verse sin desplazarse");
 
   // Solo se esperan el 401 de la contraseña equivocada y el 409 sin permiso.
   assert.deepEqual(problems.filter((text) => !/ 40[19] /.test(text)), []);
   console.log("Recorrido completo sin fallos. Capturas en", shots);
 } catch (error) {
-  console.error(log.slice(-3000));
+  const pages = browser.contexts().flatMap((context) => context.pages());
+  await pages.at(-1)?.screenshot({ path: join(shots, "fallo.png") });
+  console.error(log.slice(-1500));
   throw error;
 } finally {
   await browser.close();

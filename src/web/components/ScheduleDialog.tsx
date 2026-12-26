@@ -1,3 +1,4 @@
+import { Plus, X } from "lucide-preact";
 import { useState } from "preact/hooks";
 import type { Account, Schedule } from "../../shared/types";
 import { browserZone, DAY_NAMES, describeSchedule, perWeek, WEEK } from "../format";
@@ -12,26 +13,28 @@ export function ScheduleDialog(props: { account: Account; onSave: (schedule: Sch
   return (
     <Dialog title={`Horario de @${props.account.username}`} onClose={props.onClose}>
       <form
+        class="schedule"
         onSubmit={(event) => {
           event.preventDefault();
           props.onSave(schedule);
           props.onClose();
         }}
       >
-        <fieldset class="days">
+        <fieldset class="field days">
           <legend>Días</legend>
           {WEEK.map((day) => (
             <label key={day}>
               <input
                 type="checkbox"
+                aria-label={DAY_NAMES[day]}
                 checked={days.includes(day)}
                 onChange={() => setDays(days.includes(day) ? days.filter((other) => other !== day) : [...days, day])}
               />
-              <span>{DAY_NAMES[day]!.slice(0, 3)}</span>
+              <span aria-hidden="true">{DAY_NAMES[day]!.charAt(0).toUpperCase() + DAY_NAMES[day]!.charAt(1)}</span>
             </label>
           ))}
         </fieldset>
-        <fieldset class="times">
+        <fieldset class="field times">
           <legend>Horas</legend>
           {times.map((time, index) => (
             <span class="time" key={index}>
@@ -42,23 +45,21 @@ export function ScheduleDialog(props: { account: Account; onSave: (schedule: Sch
                 required
                 onInput={(event) => setTimes(times.with(index, event.currentTarget.value))}
               />
-              <button type="button" class="link" aria-label={`Quitar las ${time}`} onClick={() => setTimes(times.toSpliced(index, 1))}>
-                Quitar
+              <button type="button" class="icon-button" aria-label={`Quitar las ${time}`} onClick={() => setTimes(times.toSpliced(index, 1))}>
+                <X />
               </button>
             </span>
           ))}
-          <button type="button" class="button" onClick={() => setTimes([...times, "09:00"])}>
-            Añadir hora
-          </button>
+          <button type="button" class="button" onClick={() => setTimes([...times, "09:00"])}><Plus />Añadir hora</button>
         </fieldset>
         <p class="hint">
           {text
-            ? `${text}. Un video en cada turno: hasta ${perWeek(schedule)} por semana. Hora de ${browserZone().replaceAll("_", " ")}.`
+            ? `${text}. Sale un video en cada turno: hasta ${perWeek(schedule)} por semana, en hora de ${browserZone().replaceAll("_", " ")}.`
             : "Sin días u horas, los videos solo salen si les pones fecha o los publicas tú."}
         </p>
-        <div class="buttons">
-          <button class="button primary">Guardar horario</button>
+        <div class="buttons end">
           <button type="button" class="button" onClick={props.onClose}>Cancelar</button>
+          <button class="button primary">Guardar horario</button>
         </div>
       </form>
     </Dialog>

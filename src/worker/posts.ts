@@ -17,6 +17,7 @@ import { startNow } from "./publisher";
 import { nextSlots } from "./schedule";
 
 const HISTORY = 30;
+const WEEK_MS = 7 * 86_400_000;
 const TYPES: Record<string, string> = { mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime" };
 /** Bloques con los que puede empezar un MP4 o MOV. */
 const FIRST_ATOMS = new Set(["ftyp", "moov", "mdat", "wide", "free", "skip"]);
@@ -85,10 +86,11 @@ export const posts = new Hono<{ Bindings: Env }>()
       c.env.DB.prepare("SELECT * FROM posts WHERE account_id = ? AND status <> 'published' ORDER BY position, created_at").bind(account.id),
       c.env.DB.prepare("SELECT * FROM posts WHERE account_id = ? AND status = 'published' ORDER BY published_at DESC LIMIT ?").bind(account.id, HISTORY),
     ]);
-    const running = account.status === "connected" && !account.paused;
+    const schedule = account.status === "connected" && !account.paused ? account.schedule : null;
     const detail: AccountDetail = {
       account,
-      posts: withExpectedTimes([...pending!.results, ...published!.results], running ? account.schedule : null, now),
+      posts: withExpectedTimes([...pending!.results, ...published!.results], schedule, now),
+      slots: schedule ? nextSlots(schedule, now, 7 * schedule.times.length).filter((slot) => slot < now + WEEK_MS) : [],
     };
     return c.json(detail);
   })

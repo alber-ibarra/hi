@@ -59,6 +59,8 @@ export interface Post {
 export interface AccountDetail {
   account: Account;
   posts: Post[];
+  /** Turnos del horario en los próximos siete días. */
+  slots: number[];
 }
 
 export interface PanelState {
