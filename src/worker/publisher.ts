@@ -57,20 +57,25 @@ async function takeSlots(env: Env, now: number): Promise<void> {
   for (const account of results) {
     const slot = lastSlot(scheduleOf(account)!, account.last_slot_at, now);
     if (slot === null) continue;
-    // Solo una ejecución consigue apuntarse el turno.
-    const claim = await env.DB.prepare("UPDATE accounts SET last_slot_at = ? WHERE id = ? AND last_slot_at = ?")
-      .bind(slot, account.id, account.last_slot_at)
-      .run();
-    if (!claim.meta.changes || now - slot > MAX_DELAY) continue;
-    await env.DB.prepare(
-      `UPDATE posts SET status = 'processing', started_at = ?, tries = 0
-       WHERE status = 'queued' AND id = (
-         SELECT id FROM posts
-         WHERE account_id = ? AND status = 'queued' AND scheduled_at IS NULL AND (caption <> '' OR no_caption)
-         ORDER BY position LIMIT 1)`,
-    )
-      .bind(now, account.id)
-      .run();
+    const late = now - slot > MAX_DELAY;
+    // Las dos cosas ocurren juntas o no ocurren. Exigir el `last_slot_at`
+    // leído hace que, de varias ejecuciones a la vez, solo una saque video.
+    await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE posts SET status = 'processing', started_at = ?1, tries = 0
+         WHERE status = 'queued' AND ?4 = 0
+         AND (SELECT last_slot_at FROM accounts WHERE id = ?2) = ?3
+         AND id = (
+           SELECT id FROM posts
+           WHERE account_id = ?2 AND status = 'queued' AND scheduled_at IS NULL AND (caption <> '' OR no_caption)
+           ORDER BY position LIMIT 1)`,
+      ).bind(now, account.id, account.last_slot_at, late ? 1 : 0),
+      env.DB.prepare("UPDATE accounts SET last_slot_at = ? WHERE id = ? AND last_slot_at = ?").bind(
+        slot,
+        account.id,
+        account.last_slot_at,
+      ),
+    ]);
   }
 }
 
@@ -151,7 +156,7 @@ async function step(env: Env, post: PostRow, account: AccountRow, now: number): 
   if (!post.container_id) {
     const videoUrl = await mediaUrl(env, post.id, now);
     const container = await instagram.createReel(account.ig_id, token, { videoUrl, caption: post.caption });
-    return update(env, post, { container_id: container, locked_until: 0 });
+    return update(env, post, { container_id: container, locked_until: now });
   }
 
   // El estado se consulta siempre antes de publicar: si un intento anterior
@@ -179,7 +184,8 @@ async function step(env: Env, post: PostRow, account: AccountRow, now: number): 
   if (now - post.started_at > MAX_PROCESSING) {
     throw new InstagramError("rejected", "Instagram ha tardado demasiado en procesar el video.");
   }
-  return update(env, post, { locked_until: 0 });
+  // Pasa al final de la fila, para que un video lento no retenga a los demás.
+  return update(env, post, { locked_until: now });
 }
 
 async function handleFailure(env: Env, post: PostRow, error: unknown, now: number): Promise<void> {

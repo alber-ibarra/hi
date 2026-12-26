@@ -284,6 +284,32 @@ describe("fallos", () => {
   });
 });
 
+describe("aguante", () => {
+  test("videos stuck at Instagram do not hold back the rest", async () => {
+    fake.initialStatus = "IN_PROGRESS";
+    for (let i = 0; i < 5; i++) await addPost(ana, `atascado-${i}`, { scheduled_at: NOON - MINUTE });
+    await minutes(2, NOON);
+    fake.initialStatus = "FINISHED";
+    await addPost(bea, "b1", { scheduled_at: NOON + 2 * MINUTE });
+    await minutes(5, NOON + 2 * MINUTE);
+    expect((await post("b1")).status).toBe("published");
+  });
+
+  test("a cut while taking a turn does not lose the turn", async () => {
+    await setAccount(ana, "schedule = ?", DAILY);
+    await addPost(ana, "a1");
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // La base de datos deja de responder al ir a sacar el video.
+    await env.DB.prepare(
+      "CREATE TRIGGER corte BEFORE UPDATE OF status ON posts BEGIN SELECT RAISE(ABORT, 'corte'); END",
+    ).run();
+    await tick(env, NOON);
+    await env.DB.prepare("DROP TRIGGER corte").run();
+    await minutes(3, NOON + MINUTE);
+    expect((await post("a1")).status).toBe("published");
+  });
+});
+
 describe("mantenimiento", () => {
   const account = (id: string) => env.DB.prepare("SELECT * FROM accounts WHERE id = ?").bind(id).first<any>();
 

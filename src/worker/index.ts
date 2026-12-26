@@ -12,7 +12,7 @@ const app = new Hono<{ Bindings: Env }>();
 app.use("/api/*", async (c, next) => {
   await ensureSchema(c.env.DB);
   await next();
-  c.header("Cache-Control", "no-store");
+  if (!c.res.headers.has("Cache-Control")) c.header("Cache-Control", "no-store");
 });
 app.use("/api/*", sameOrigin);
 app.route("/api", auth);

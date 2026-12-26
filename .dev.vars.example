@@ -1,0 +1,5 @@
+# Copia este archivo como .dev.vars para usar el panel en tu ordenador.
+ADMIN_PASSWORD="al-menos-12-caracteres"
+APP_SECRET="un-texto-largo-inventado-de-32-caracteres-o-mas"
+IG_APP_ID=""
+IG_APP_SECRET=""

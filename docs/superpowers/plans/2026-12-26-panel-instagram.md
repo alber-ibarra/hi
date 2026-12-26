@@ -40,9 +40,9 @@
 - `nextSlots(s: Schedule, after: number, count: number): number[]` (strictly after, ms)
 - `lastSlot(s: Schedule, after: number, until: number): number | null` (latest in `(after, until]`)
 
-- [ ] Write failing tests: 12:00 and 19:00 daily in `America/Mexico_City`; only chosen weekdays; DST in `Europe/Madrid` around 2027-03-28 and 2027-10-31 keeps 12:00 local; nonexistent 02:30 yields one slot; `lastSlot` returns only the newest of several; empty timetable returns `[]`/`null`; bad time, day or timezone rejected; times sorted and de-duplicated.
-- [ ] Run `npx vitest run test/schedule.test.ts`, expect FAIL.
-- [ ] Implement with `Intl.DateTimeFormat` offsets. Run, expect PASS. Commit.
+- [x] Write failing tests: 12:00 and 19:00 daily in `America/Mexico_City`; only chosen weekdays; DST in `Europe/Madrid` around 2027-03-28 and 2027-10-31 keeps 12:00 local; nonexistent 02:30 yields one slot; `lastSlot` returns only the newest of several; empty timetable returns `[]`/`null`; bad time, day or timezone rejected; times sorted and de-duplicated.
+- [x] Run `npx vitest run test/schedule.test.ts`, expect FAIL.
+- [x] Implement with `Intl.DateTimeFormat` offsets. Run, expect PASS. Commit.
 
 ### Task 2: Storage, crypto and session
 
@@ -54,8 +54,8 @@
 - `encrypt(secret, text): Promise<string>`, `decrypt(secret, data): Promise<string>`, `sign(secret, text): Promise<string>`, `safeEqual(a, b): Promise<boolean>`
 - Routes `GET /api/session`, `POST /api/login`, `POST /api/logout`; middleware `requireSession`, `sameOrigin`
 
-- [ ] Write failing tests: wrong password 401; right password sets a cookie that opens `/api/state`; tampered or expired cookie 401; 8 failures from one IP in 15 minutes gives 429; cross-origin POST 403; missing secrets are listed by name; encrypt/decrypt round-trips and fails with another key.
-- [ ] Run, expect FAIL. Implement. Run, expect PASS. Commit.
+- [x] Write failing tests: wrong password 401; right password sets a cookie that opens `/api/state`; tampered or expired cookie 401; 8 failures from one IP in 15 minutes gives 429; cross-origin POST 403; missing secrets are listed by name; encrypt/decrypt round-trips and fails with another key.
+- [x] Run, expect FAIL. Implement. Run, expect PASS. Commit.
 
 ### Task 3: Instagram client and account linking
 
@@ -67,8 +67,8 @@
 - `IG_BASE_URL` env override sends every call to one host
 - Routes `GET /api/instagram/connect`, `GET /api/instagram/callback`, `GET /api/state`, `GET|PATCH|DELETE /api/accounts/:id`
 
-- [ ] Write failing tests: state mismatch rejected; cancelled login returns to the panel with a message; linking stores an encrypted token; linking again updates the same row and marks it connected; account ids kept as strings; code 190 is `auth`, 5xx and network errors are `transient`; deleting an account removes its pending videos from R2.
-- [ ] Run, expect FAIL. Implement. Run, expect PASS. Commit.
+- [x] Write failing tests: state mismatch rejected; cancelled login returns to the panel with a message; linking stores an encrypted token; linking again updates the same row and marks it connected; account ids kept as strings; code 190 is `auth`, 5xx and network errors are `transient`; deleting an account removes its pending videos from R2.
+- [x] Run, expect FAIL. Implement. Run, expect PASS. Commit.
 
 ### Task 4: Publisher
 
@@ -79,8 +79,8 @@
 - `startNow(env, postId, now): Promise<void>`, `advance(env, postId, now): Promise<void>`
 - `mediaUrl(env, postId, now): Promise<string>` and `GET|HEAD /media/:exp/:sig/:file` with Range support
 
-- [ ] Write failing tests: slot publishes only the first ready video of that account; other accounts untouched; missing caption skipped unless `noCaption`; dated video does not use a slot; paused and disconnected accounts skip slots; slot 61 minutes late skipped; date 61 minutes late fails with a message; two concurrent ticks publish once; publish timeout then `PUBLISHED` status gives one publish; container `ERROR` fails with message; code 190 marks the account disconnected while another account still publishes; retry after failure publishes; token older than 7 days refreshed; file removed 3 days after publishing; unsigned or expired media URL 403.
-- [ ] Run, expect FAIL. Implement: claim a post by updating `locked_until`; set `publish_attempted_at` before calling publish; always read container status before publishing. Run, expect PASS. Commit.
+- [x] Write failing tests: slot publishes only the first ready video of that account; other accounts untouched; missing caption skipped unless `noCaption`; dated video does not use a slot; paused and disconnected accounts skip slots; slot 61 minutes late skipped; date 61 minutes late fails with a message; two concurrent ticks publish once; publish timeout then `PUBLISHED` status gives one publish; container `ERROR` fails with message; code 190 marks the account disconnected while another account still publishes; retry after failure publishes; token older than 7 days refreshed; file removed 3 days after publishing; unsigned or expired media URL 403.
+- [x] Run, expect FAIL. Implement: claim a post by updating `locked_until`; set `publish_attempted_at` before calling publish; always read container status before publishing. Run, expect PASS. Commit.
 
 ### Task 5: Uploads and queue editing
 
@@ -88,20 +88,20 @@
 
 **Interfaces — Produces:** `POST /api/accounts/:id/posts`, `PUT /api/posts/:id/parts/:n`, `POST /api/posts/:id/complete`, `PATCH|DELETE /api/posts/:id`, `POST /api/posts/:id/publish`, `GET /api/posts/:id/video`, `PUT /api/accounts/:id/order`
 
-- [ ] Write failing tests: two-part upload round-trips byte for byte; `IMG_1.MOV` with empty type accepted; text renamed to `.mp4` rejected at completion and removed; over 300 MB rejected; caption of 2201 characters rejected; past date rejected; reorder changes which goes first and ignores ids from another account; a published or processing video cannot be edited; delete removes the file.
-- [ ] Run, expect FAIL. Implement. Run, expect PASS. Commit.
+- [x] Write failing tests: two-part upload round-trips byte for byte; `IMG_1.MOV` with empty type accepted; text renamed to `.mp4` rejected at completion and removed; over 300 MB rejected; caption of 2201 characters rejected; past date rejected; reorder changes which goes first and ignores ids from another account; a published or processing video cannot be edited; delete removes the file.
+- [x] Run, expect FAIL. Implement. Run, expect PASS. Commit.
 
 ### Task 6: Web app
 
 **Files:** Create `index.html`, `src/web/main.tsx`, `src/web/api.ts`, `src/web/uploads.ts`, `src/web/format.ts`, `src/web/components/*.tsx`, `src/web/styles.css`
 
-- [ ] Build: login, missing-configuration screen with the exact redirect address to copy, account sidebar, account view (timetable editor, queue, in progress, errors, published). Uploads continue when switching accounts; leaving the page mid-upload warns.
-- [ ] Run `npm run build` and `npm run typecheck`, expect no errors. Commit.
+- [x] Build: login, missing-configuration screen with the exact redirect address to copy, account sidebar, account view (timetable editor, queue, in progress, errors, published). Uploads continue when switching accounts; leaving the page mid-upload warns.
+- [x] Run `npm run build` and `npm run typecheck`, expect no errors. Commit.
 
 ### Task 7: Walk-through and guide
 
 **Files:** Create `scripts/fake-instagram.mjs`, `scripts/walkthrough.mjs`, `README.md`
 
-- [ ] Against `wrangler dev` and a simulated Instagram that downloads the video, drive the real UI: log in, connect two accounts, upload different videos to each, set a timetable, publish, see each video land in its own account; screenshots at desktop and phone width.
-- [ ] Write the Spanish guide: deploy on Cloudflare, create the Meta app, add accounts as testers, connect.
-- [ ] Commit and push.
+- [x] Against `wrangler dev` and a simulated Instagram that downloads the video, drive the real UI: log in, connect two accounts, upload different videos to each, set a timetable, publish, see each video land in its own account; screenshots at desktop and phone width.
+- [x] Write the Spanish guide: deploy on Cloudflare, create the Meta app, add accounts as testers, connect.
+- [x] Commit and push.

@@ -59,7 +59,7 @@ async function until(check, what, tries = 90) {
 const browser = await chromium.launch();
 try {
   await until(() => fetch(`${URL_}/api/session`).then((r) => r.ok, () => false), "arrancar el panel", 40);
-  const page = await browser.newPage({ viewport: { width: 1280, height: 860 }, locale: "es-ES" });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 2, locale: "es-ES" });
   const problems = [];
   page.on("pageerror", (error) => problems.push(String(error)));
   page.on("console", (message) => message.type() === "error" && problems.push(message.text()));
@@ -130,6 +130,32 @@ try {
   await button("Cerrar").click().catch(() => {});
   await shot("06-cola");
 
+  // Arrastrar, fecha fija, ver, pausar
+  const first = async () => page.locator("li.post .filename").first().textContent();
+  await row("sopa.mp4").locator(".when").dragTo(row("pan.mp4"));
+  await until(async () => (await first()) === "sopa.mp4", "arrastrar", 10);
+  await row("pan.mp4").locator(".when").dragTo(row("sopa.mp4"));
+  await until(async () => (await first()) === "pan.mp4", "arrastrar de vuelta", 10);
+  const far = new Date(Date.now() + 40 * 86_400_000);
+  far.setHours(8, 15, 0, 0);
+  const local = new Date(far.getTime() - far.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  await button("Poner fecha", row("pan.mp4")).click();
+  await page.getByLabel("Fecha y hora").fill(local);
+  await button("Guardar fecha").click();
+  await row("pan.mp4").getByText("fecha fija").waitFor();
+  assert.equal(await row("pan.mp4").locator("time").textContent(), "08:15");
+  assert.equal(await first(), "sopa.mp4");
+  await button("Volver a la cola", row("pan.mp4")).click();
+  await until(async () => (await first()) === "pan.mp4", "volver a la cola", 10);
+  await page.getByRole("button", { name: "Ver sopa.mp4" }).click();
+  await page.locator("dialog video").waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator("dialog").waitFor({ state: "detached" });
+  await button("Pausar").click();
+  await group("En espera").getByText("Saldrán cuando reanudes la cuenta.").waitFor();
+  await button("Reanudar").click();
+  await group("En espera").waitFor({ state: "detached" });
+
   // Publicar ahora, solo en esta cuenta
   await button("Publicar ahora", row("arroz.mp4")).click();
   await shot("07-confirmar");
@@ -164,6 +190,17 @@ try {
   await until(async () => (await clock(), publishedBy("rutas.norte").length > 0), "publicar por horario");
   assert.deepEqual(publishedBy("rutas.norte"), [{ person: "rutas.norte", caption: "Amanecer en el monte", hash: hash(files.monte) }]);
   assert.equal(instagram.published.length, 3);
+
+  // Borrar un video y quitar una cuenta
+  await button("Borrar", row("pan.mp4")).click();
+  await button("Borrar video").click();
+  await row("pan.mp4").waitFor({ state: "detached" });
+  await page.locator(".tile", { hasText: "vinilos_y_mas" }).click();
+  await page.getByRole("heading", { level: 1, name: "vinilos_y_mas" }).waitFor();
+  await button("Quitar @vinilos_y_mas del panel").click();
+  await button("Quitar cuenta").click();
+  await page.locator(".tile", { hasText: "vinilos_y_mas" }).waitFor({ state: "detached" });
+  assert.equal(await page.locator(".tile").count(), 4);
 
   // Móvil
   await page.setViewportSize({ width: 390, height: 844 });
