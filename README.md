@@ -20,13 +20,23 @@ cambiar un poco con el tiempo.
 1. Crea una cuenta en [cloudflare.com](https://dash.cloudflare.com/sign-up).
 2. Entra en **R2 Object Storage** y actívalo. Ahí se guardan los videos. Los
    primeros 10 GB al mes son gratis, aunque suele pedir una tarjeta.
-3. Entra en **Workers & Pages**, **Create application**, y conecta este
-   repositorio de GitHub.
-4. Deja el nombre `panel-instagram`: tiene que coincidir. Como comando de
+3. Entra en **D1 SQL database**, pulsa **Create Database** y ponle de nombre
+   `panel-instagram`. Copia su **Database ID** y ponlo en `wrangler.jsonc`:
+
+   ```jsonc
+   "d1_databases": [{ "binding": "DB", "database_name": "panel-instagram", "database_id": "aquí-el-id" }],
+   ```
+
+   Hay que hacerlo a mano porque el permiso con el que Cloudflare despliega
+   desde GitHub no puede crear bases de datos. El ID no es secreto.
+4. Entra en **Workers & Pages**, **Create application**, **GitHub**, y elige
+   este repositorio.
+5. Deja el nombre `panel-instagram`: tiene que coincidir. Como comando de
    despliegue usa `npx wrangler deploy` y pulsa **Save and Deploy**.
 
-La base de datos y el almacén se crean solos. Al terminar, Cloudflare te da la
-dirección del panel, parecida a `https://panel-instagram.tu-nombre.workers.dev`.
+El almacén de videos y las tablas de la base de datos se crean solos. Al
+terminar, Cloudflare te da la dirección del panel, parecida a
+`https://panel-instagram.tu-nombre.workers.dev`.
 
 ### 2. Poner la contraseña del panel
 
