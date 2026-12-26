@@ -1,0 +1,24 @@
+{
+  "name": "panel-instagram",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite build && wrangler dev",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "hono": "^5.0.6",
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "wrangler": "^4.177.0",
+    "vitest": "^5.1.2",
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "@cloudflare/vitest-plugin": "^1.13.2"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "panel-instagram",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  // Conserva las variables que se escriban en la web de Cloudflare.
+  "keep_vars": true,
+  "build": { "command": "npm run build" },
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/media/*"]
+  },
+  // Sin identificadores: Cloudflare crea la base de datos y el almacén
+  // la primera vez que se despliega.
+  "d1_databases": [{ "binding": "DB" }],
+  "r2_buckets": [{ "binding": "VIDEOS" }],
+  "triggers": { "crons": ["* * * * *"] },
+  "observability": { "enabled": true }
+}
