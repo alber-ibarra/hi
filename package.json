@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite build && wrangler dev",
-    "build": "vite build",
+    "dev": "wrangler dev",
+    "build": "vite build && node scripts/embed.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
     "deploy": "wrangler deploy",
