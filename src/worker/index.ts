@@ -2,7 +2,9 @@ import { Hono } from "hono";
 import { accounts, backToPanel, friendlyMessage } from "./accounts";
 import { auth, requireSession, sameOrigin } from "./auth";
 import { ensureSchema } from "./db";
-import type { Env } from "./env";
+import { missingConfig, type Env } from "./env";
+import { media } from "./media";
+import { tick } from "./publisher";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -15,6 +17,7 @@ app.use("/api/*", sameOrigin);
 app.route("/api", auth);
 app.use("/api/*", requireSession);
 app.route("/api", accounts);
+app.route("/media", media);
 
 app.notFound((c) => c.json({ error: "Esa dirección no existe." }, 404));
 app.onError((error, c) => {
@@ -28,4 +31,9 @@ app.onError((error, c) => {
 
 export default {
   fetch: app.fetch,
+  async scheduled(_event, env) {
+    if (missingConfig(env).length) return;
+    await ensureSchema(env.DB);
+    await tick(env, Date.now());
+  },
 } satisfies ExportedHandler<Env>;
