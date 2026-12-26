@@ -162,6 +162,15 @@ describe("cola", () => {
     expect(fake.containers.size).toBe(1);
   });
 
+  test("publish now says so when it fails at once", async () => {
+    const { id } = await upload(ana);
+    fake.revoked.add("ana");
+    const response = await open(`/api/posts/${id}/publish`, send("POST"));
+    expect(response.status).toBe(409);
+    expect((await json(response)).error).toMatch(/conecta/i);
+    expect((await find(ana, id)).status).toBe("failed");
+  });
+
   test("deleting removes the file; not while it is being published", async () => {
     const { id } = await upload(ana);
     await env.DB.prepare("UPDATE posts SET status = 'processing' WHERE id = ?").bind(id).run();

@@ -7,18 +7,20 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "walkthrough": "node scripts/walkthrough.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/archivo": "^6.0.0",
     "hono": "^5.0.6",
     "preact": "^11.3.0"
   },
   "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "^5.20261223.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
-    "wrangler": "^4.177.0",
     "vitest": "^5.1.2",
-    "@cloudflare/workers-types": "^5.20261223.1",
-    "@cloudflare/vitest-plugin": "^1.13.2"
+    "wrangler": "^4.177.0"
   }
 }

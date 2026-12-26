@@ -189,7 +189,10 @@ export const posts = new Hono<{ Bindings: Env }>()
     return c.json({ ok: true });
   })
   .post("/posts/:id/publish", async (c) => {
-    await startNow(c.env, c.req.param("id"), Date.now());
+    const id = c.req.param("id");
+    await startNow(c.env, id, Date.now());
+    const post = await getPost(c.env.DB, id);
+    if (post.status === "failed") throw new UserError(post.error ?? "No se ha podido publicar.", 409);
     return c.json({ ok: true });
   })
   .get("/posts/:id/video", (c) => serveVideo(c.env, c.req.raw, c.req.param("id")));
