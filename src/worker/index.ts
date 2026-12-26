@@ -4,6 +4,7 @@ import { auth, requireSession, sameOrigin } from "./auth";
 import { ensureSchema } from "./db";
 import { missingConfig, type Env } from "./env";
 import { media } from "./media";
+import { posts } from "./posts";
 import { tick } from "./publisher";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -17,6 +18,7 @@ app.use("/api/*", sameOrigin);
 app.route("/api", auth);
 app.use("/api/*", requireSession);
 app.route("/api", accounts);
+app.route("/api", posts);
 app.route("/media", media);
 
 app.notFound((c) => c.json({ error: "Esa dirección no existe." }, 404));
