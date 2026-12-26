@@ -72,7 +72,7 @@ try {
   // Ninguna subida se corta en este recorrido: decir lo contrario, aunque sea un instante, es un fallo.
   await page.addInitScript(() => {
     new MutationObserver(() => {
-      if (document.querySelector(".badge.alert")?.textContent === "Subida parada") console.error("falsa alarma: Subida parada");
+      if ([...document.querySelectorAll(".chip.alert")].some((chip) => chip.textContent === "Subida parada")) console.error("falsa alarma: Subida parada");
     }).observe(document, { childList: true, subtree: true, characterData: true });
   });
   const started = Date.now();
@@ -85,12 +85,12 @@ try {
   const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
   const card = (file, scope = page) => scope.getByRole("button", { name: `Abrir ${file}`, exact: true });
   const section = (title) => page.locator("section", { has: page.getByRole("heading", { name: title }) });
-  const story = (name) => page.locator(".story", { hasText: name });
+  const tab = (name) => page.locator(".account-tab", { hasText: name });
   const editor = page.locator("dialog.wide");
   const upload = (...paths) => page.locator('input[type="file"]').setInputFiles(paths);
   const said = (text) => page.locator(".notice", { hasText: text }).waitFor();
   const openAccount = async (name) => {
-    await story(name).click();
+    await tab(name).click();
     await page.getByRole("heading", { level: 1, name }).waitFor();
   };
   const publishNow = async (file, action = "Publicar ahora") => {
@@ -119,8 +119,8 @@ try {
     await page.getByRole("heading", { level: 1, name }).waitFor();
     await said(`@${name} está conectada.`);
   }
-  await page.locator(".story:not(.add)").nth(4).waitFor();
-  assert.equal(await page.locator(".story:not(.add)").count(), 5);
+  await page.locator(".account-tab").nth(4).waitFor();
+  assert.equal(await page.locator(".account-tab").count(), 5);
   await shot("03-cuenta-vacia");
 
   // Cada cuenta, sus videos. En esta, uno grande y a la próxima hora en punto.
@@ -142,7 +142,7 @@ try {
   assert.equal(await card("IMG_2041.MOV").count(), 0, "los videos no se mezclan entre cuentas");
   await upload(files.sopa, files.pan, files.arroz, files.huevo, files.limon, files.tacos, files.corto);
   await said("corto.mp4: dura menos de 3 segundos");
-  await until(async () => (await section("Falta el texto").locator(".card").count()) === 6, "subir seis videos", 20);
+  await until(async () => (await section("Falta el texto").locator(".post").count()) === 6, "subir seis videos", 20);
   await shot("04-falta-texto");
 
   // Escribir los textos seguidos, sin volver a abrir cada video
@@ -179,6 +179,7 @@ try {
   await button("Cerrar aviso").click();
   await shot("07-calendario");
   await page.emulateMedia({ colorScheme: "dark" });
+  await until(async () => (await button("Modo oscuro").getAttribute("aria-pressed")) === "true", "marcar el modo del dispositivo", 2);
   await shot("08-calendario-oscuro");
   await page.emulateMedia({ colorScheme: "light" });
 
@@ -209,7 +210,7 @@ try {
 
   // Pausar
   await button("Pausar").click();
-  await until(async () => (await section("En espera").locator(".card").count()) === 6, "pausar", 10);
+  await until(async () => (await section("En espera").locator(".post").count()) === 6, "pausar", 10);
   await button("Reanudar").click();
   await startsWith("pan.mp4");
 
@@ -239,34 +240,85 @@ try {
   await until(async () => (await clock(), publishedBy("cocina_lenta").length === 2), "reintentar", 20);
   assert.equal(publishedBy("cocina_lenta")[1].caption, "Sopa de cebolla en 3 pasos 🧅\n#recetas #sopa");
 
-  // Mientras tanto, a la otra cuenta le ha llegado su hora
-  await until(async () => (await clock(), publishedBy("rutas.norte").length > 0), "publicar por horario");
-  assert.deepEqual(publishedBy("rutas.norte"), [{ person: "rutas.norte", caption: "Amanecer en el monte", hash: hash(files.monte) }]);
-  assert.equal(instagram.published.length, 3);
-
   // Borrar un video y quitar una cuenta
   await card("tacos.mp4").click();
   await button("Borrar video", editor).click();
   await button("Borrar").click();
   await card("tacos.mp4").waitFor({ state: "detached" });
   await openAccount("vinilos_y_mas");
-  await page.getByLabel("Más opciones").click();
+  await button("Más opciones").click();
   await button("Quitar del panel").click();
   await button("Quitar cuenta").click();
-  await story("vinilos_y_mas").waitFor({ state: "detached" });
-  assert.equal(await page.locator(".story:not(.add)").count(), 4);
+  await tab("vinilos_y_mas").waitFor({ state: "detached" });
+  assert.equal(await page.locator(".account-tab").count(), 4);
 
-  // Móvil
-  await openAccount("cocina_lenta");
+  // Inicio: todas las cuentas juntas
+  await page.getByRole("link", { name: "Inicio" }).first().click();
+  await page.getByRole("heading", { level: 1, name: /^Buen/ }).waitFor();
+  await button("Subir videos").click();
+  await button("taller_mimbre").waitFor();
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), button("taller_mimbre").click()]);
+  await chooser.setFiles(files.monte);
+  await page.locator(".account-card", { hasText: "taller_mimbre" }).getByText("1 en cola").waitFor({ timeout: 30_000 });
+  await button("Cerrar aviso").click({ timeout: 1000 }).catch(() => {});
+  await button("Modo oscuro").click();
+  await page.reload();
+  await page.getByRole("heading", { level: 1, name: /^Buen/ }).waitFor();
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor), "rgb(22, 22, 22)", "el modo oscuro se recuerda");
+  await button("Modo claro").click();
+
+  // Desde Inicio se llega al editor del video
+  await section("Próximos").getByRole("link", { name: /Pan de masa madre/ }).click();
+  await editor.getByRole("heading", { name: "pan.mp4" }).waitFor();
+  await page.keyboard.press("Escape");
+  await editor.waitFor({ state: "detached" });
+
+  // Pantallas más estrechas
+  const fits = async (where) => {
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.ok(overflow <= 0, `${where} se sale ${overflow}px`);
+  };
+  for (const width of [1100, 820]) {
+    await page.setViewportSize({ width, height: 800 });
+    await shot(`11-ancho-${width}`);
+    await fits(`la cuenta a ${width}px`);
+  }
   await page.setViewportSize({ width: 390, height: 844 });
-  await button("Cerrar aviso").click();
-  await shot("10-movil", { fullPage: true });
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  assert.ok(overflow <= 0, `la página se sale ${overflow}px en móvil`);
+  assert.equal(await button("Modo claro").getAttribute("aria-pressed"), "true", "el móvil marca el modo elegido en el escritorio");
+  const middle = async (locator) => {
+    const box = await locator.boundingBox();
+    return box.x + box.width / 2;
+  };
+  const current = page.locator('.account-tab[aria-current="page"]');
+  const shift = Math.abs((await middle(current)) - (await middle(current.locator(".avatar"))));
+  assert.ok(shift < 1, `la cuenta activa está descentrada ${shift}px en la barra`);
+  await shot("12-movil-cuenta");
+  await shot("12-movil-cuenta-entera", { fullPage: true });
+  await fits("la cuenta");
+  await page.getByRole("link", { name: "Inicio" }).first().click();
+  await page.getByRole("heading", { level: 1, name: /^Buen/ }).waitFor();
+  await shot("13-movil-inicio");
+  await fits("el inicio");
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await openAccount("cocina_lenta");
+  assert.equal(await page.evaluate(() => scrollY), 0, "la cuenta se abre desde arriba");
   await card("pan.mp4").click();
-  await shot("11-movil-editor");
+  await shot("14-movil-editor");
   const save = await button("Guardar", editor).boundingBox();
   assert.ok(save.y + save.height <= 844, "los botones del editor deben verse sin desplazarse");
+  await page.keyboard.press("Escape");
+  await editor.waitFor({ state: "detached" });
+  await page.setViewportSize({ width: 1360, height: 900 });
+
+  // Mientras tanto, a la otra cuenta le ha llegado su hora; Inicio lo cuenta solo
+  await until(async () => (await clock(), publishedBy("rutas.norte").length > 0), "publicar por horario");
+  assert.deepEqual(publishedBy("rutas.norte"), [{ person: "rutas.norte", caption: "Amanecer en el monte", hash: hash(files.monte) }]);
+  assert.equal(instagram.published.length, 3);
+  await page.getByRole("link", { name: "Inicio" }).first().click();
+  await section("Publicados").getByText("Amanecer en el monte").waitFor();
+  await shot("15-inicio");
+  await button("Modo oscuro").click();
+  await shot("16-inicio-oscuro");
 
   // Solo se esperan el 401 de la contraseña equivocada y el 409 sin permiso.
   assert.deepEqual(problems.filter((text) => !/ 40[19] /.test(text)), []);

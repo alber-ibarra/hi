@@ -10,7 +10,7 @@ const HELP: Record<string, string> = {
 export function Setup(props: { missing: string[]; redirectUri?: string }) {
   const [copied, setCopied] = useState(false);
   return (
-    <section class="setup">
+    <section class="gate-card setup">
       <h1>Falta configurar el panel</h1>
       <p>
         En Cloudflare, abre este Worker, entra en Settings, Variables and Secrets, y añade como «Secret»:

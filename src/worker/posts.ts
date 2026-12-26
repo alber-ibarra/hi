@@ -16,7 +16,7 @@ import { serveVideo } from "./media";
 import { startNow } from "./publisher";
 import { nextSlots } from "./schedule";
 
-const HISTORY = 30;
+const HISTORY = 100;
 const WEEK_MS = 7 * 86_400_000;
 const TYPES: Record<string, string> = { mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime" };
 /** Bloques con los que puede empezar un MP4 o MOV. */

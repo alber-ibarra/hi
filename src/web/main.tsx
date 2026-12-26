@@ -1,15 +1,18 @@
-import "@fontsource-variable/onest/wght.css";
+import "@fontsource-variable/instrument-sans/wght.css";
 import "./styles.css";
 import { render } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { AccountDetail, PanelState } from "../shared/types";
 import { api, ApiError, messageOf, whenSignedOut } from "./api";
 import { AccountView } from "./components/AccountView";
+import { Home } from "./components/Home";
 import { Login } from "./components/Login";
 import { hasDrafts, type Act } from "./components/Editor";
 import { Notice, type NoticeData } from "./components/Notice";
 import { Setup } from "./components/Setup";
-import { Ring, Stories } from "./components/Stories";
+import { Shell } from "./components/Shell";
+import { restoreTheme } from "./theme";
+import { Tones, tonesFor } from "./tones";
 import { addFiles, isUploading, settle, subscribe, whenFinished } from "./uploads";
 
 /** Aviso que deja el servidor al volver de Instagram; se lee una sola vez. */
@@ -24,11 +27,21 @@ function takeNotice(): NoticeData | null {
   }
 }
 
-const inHash = () => location.hash.slice(1) || null;
+/** `#cuenta` o `#cuenta/video`; sin nada, la pantalla de inicio. */
+const inHash = () => {
+  const [account, post] = location.hash.slice(1).split("/");
+  return { account: account || null, post: post ?? null };
+};
+
+interface View extends PanelState {
+  /** La cuenta abierta o, en Inicio, `null`. */
+  selected: string | null;
+  /** Los videos de la cuenta abierta o, en Inicio, los de todas. */
+  details: AccountDetail[];
+}
 
 function Panel({ onLeave }: { onLeave: () => void }) {
-  const [state, setState] = useState<PanelState | null>(null);
-  const [detail, setDetail] = useState<AccountDetail | null>(null);
+  const [view, setView] = useState<View | null>(null);
   const [wanted, setWanted] = useState(inHash);
   const [notice, setNotice] = useState<NoticeData | null>(takeNotice);
   const [now, setNow] = useState(Date.now());
@@ -38,13 +51,13 @@ function Panel({ onLeave }: { onLeave: () => void }) {
   const refresh = useCallback(async () => {
     const turn = ++latest.current;
     const next = await api<PanelState>("GET", "/state");
-    const id = next.accounts.find((account) => account.id === inHash())?.id ?? next.accounts[0]?.id;
-    const opened = id ? await api<AccountDetail>("GET", `/accounts/${id}`) : null;
+    const selected = next.accounts.find((account) => account.id === inHash().account)?.id ?? null;
+    const shown = next.accounts.filter((account) => !selected || account.id === selected);
+    const details = await Promise.all(shown.map((account) => api<AccountDetail>("GET", `/accounts/${account.id}`)));
     // Una respuesta lenta no debe pisar a otra más reciente.
     if (turn !== latest.current) return;
-    setState(next);
-    setDetail(opened);
-    settle(opened?.posts ?? []);
+    setView({ ...next, selected, details });
+    settle(details.flatMap((detail) => detail.posts));
     setNow(Date.now());
   }, []);
 
@@ -73,9 +86,9 @@ function Panel({ onLeave }: { onLeave: () => void }) {
     };
   }, []);
 
-  useEffect(refreshQuietly, [wanted]);
+  useEffect(refreshQuietly, [wanted.account]);
 
-  const busy = detail?.posts.some((post) => post.status === "processing") ?? false;
+  const busy = view?.details.some((detail) => detail.posts.some((post) => post.status === "processing")) ?? false;
   useEffect(() => {
     const timer = setInterval(refreshQuietly, busy ? 10_000 : 60_000);
     return () => clearInterval(timer);
@@ -100,45 +113,52 @@ function Panel({ onLeave }: { onLeave: () => void }) {
     }
   };
 
-  if (!state) return notice?.kind === "error" ? <p class="gate error" role="alert">{notice.text}</p> : null;
+  const upload = (accountId: string, files: File[]) =>
+    void addFiles(accountId, files, refreshQuietly).then((problems) => {
+      if (problems.length) setNotice({ kind: "error", text: `No se han añadido: ${problems.join("; ")}.` });
+    });
 
-  const index = state.accounts.findIndex((account) => account.id === detail?.account.id);
+  if (!view) return notice?.kind === "error" ? <p class="gate error" role="alert">{notice.text}</p> : null;
+
+  const { accounts, details, missing } = view;
+  const opened = view.selected ? details[0]! : null;
   return (
-    <div class="panel">
-      {state.accounts.length > 0 && (
-        <Stories accounts={state.accounts} selected={detail?.account.id ?? null} now={now} onLeave={onLeave} />
+    <Tones.Provider value={tonesFor(accounts)}>
+      {accounts.length > 0 && (
+        <Shell accounts={accounts} selected={opened?.account ?? null} onLeave={onLeave}>
+          {opened ? (
+            <AccountView
+              key={opened.account.id}
+              detail={opened}
+              open={wanted.post}
+              now={now}
+              act={act}
+              onFiles={(files) => upload(opened.account.id, files)}
+            />
+          ) : (
+            <Home details={details} now={now} onFiles={upload} />
+          )}
+        </Shell>
       )}
-      {detail && (
-        <AccountView
-          key={detail.account.id}
-          detail={detail}
-          index={index}
-          now={now}
-          act={act}
-          onFiles={(files) =>
-            void addFiles(detail.account.id, files, refreshQuietly).then((problems) => {
-              if (problems.length) setNotice({ kind: "error", text: `No se han añadido: ${problems.join("; ")}.` });
-            })
-          }
-        />
+      {!accounts.length && missing.length > 0 && (
+        <main class="gate"><Setup missing={missing} redirectUri={view.redirectUri} /></main>
       )}
-      {!detail && state.missing.length > 0 && (
-        <main class="gate"><Setup missing={state.missing} redirectUri={state.redirectUri} /></main>
-      )}
-      {!detail && !state.missing.length && (
+      {!accounts.length && !missing.length && (
         <main class="gate">
-          <span class="mark"><Ring id="primera" count={5} index={0} /></span>
-          <h1>Conecta tu primera cuenta</h1>
-          <p>
-            Inicia sesión en Instagram con la cuenta que quieras añadir y acepta los permisos. Repítelo con cada una:
-            todas tendrán su propia cola de videos.
-          </p>
-          <a class="button primary" href="/api/instagram/connect">Conectar Instagram</a>
-          <p class="hint">Tiene que ser una cuenta profesional y estar añadida como tester en tu app de Meta.</p>
+          <section class="gate-card">
+            <img class="mark" src="/icon.svg" alt="" />
+            <h1>Conecta tu primera cuenta</h1>
+            <p>
+              Inicia sesión en Instagram con la cuenta que quieras añadir y acepta los permisos. Repítelo con cada una:
+              todas tendrán su propia cola de videos.
+            </p>
+            <a class="button primary" href="/api/instagram/connect">Conectar Instagram</a>
+            <p class="hint">Tiene que ser una cuenta profesional y estar añadida como tester en tu app de Meta.</p>
+          </section>
         </main>
       )}
       {notice && <Notice notice={notice} onClose={() => setNotice(null)} />}
-    </div>
+    </Tones.Provider>
   );
 }
 
@@ -159,4 +179,5 @@ function App() {
   return <Panel onLeave={() => void api("POST", "/logout").then(load)} />;
 }
 
+restoreTheme();
 render(<App />, document.getElementById("app")!);

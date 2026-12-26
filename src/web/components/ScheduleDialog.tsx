@@ -45,7 +45,7 @@ export function ScheduleDialog(props: { account: Account; onSave: (schedule: Sch
                 required
                 onInput={(event) => setTimes(times.with(index, event.currentTarget.value))}
               />
-              <button type="button" class="icon-button" aria-label={`Quitar las ${time}`} onClick={() => setTimes(times.toSpliced(index, 1))}>
+              <button type="button" class="button square" aria-label={`Quitar las ${time}`} onClick={() => setTimes(times.toSpliced(index, 1))}>
                 <X />
               </button>
             </span>

@@ -5,8 +5,8 @@ import { api } from "../api";
 import { toLocalInput, whenLabel } from "../format";
 import { followsTimetable } from "../queue";
 import { forget, resume, uploadOf } from "../uploads";
-import { sourceOf } from "./Card";
 import { Confirm, Dialog } from "./Dialog";
+import { sourceOf } from "./Item";
 
 /** Textos escritos y sin guardar; sobreviven al cerrar el editor. */
 const drafts = new Map<string, string>();
@@ -33,7 +33,7 @@ function Preview({ post, username, text }: { post: Post; username: string; text:
       {source && !broken && (
         <button
           type="button"
-          class="icon-button on-video"
+          class="button square on-video"
           aria-label={muted ? "Activar sonido" : "Quitar sonido"}
           onClick={() => setMuted(!muted)}
         >
@@ -182,10 +182,10 @@ export function Editor(props: {
                 </span>
                 {!fixed && followsTimetable(post) && (
                   <span class="order">
-                    <button type="button" class="icon-button" aria-label="Adelantar un puesto" disabled={!props.previous} onClick={() => props.onMove(post.id, props.previous!)}>
+                    <button type="button" class="button square" aria-label="Adelantar un puesto" disabled={!props.previous} onClick={() => props.onMove(post.id, props.previous!)}>
                       <ChevronUp />
                     </button>
-                    <button type="button" class="icon-button" aria-label="Retrasar un puesto" disabled={!props.following} onClick={() => props.onMove(post.id, props.following!)}>
+                    <button type="button" class="button square" aria-label="Retrasar un puesto" disabled={!props.following} onClick={() => props.onMove(post.id, props.following!)}>
                       <ChevronDown />
                     </button>
                   </span>
@@ -218,7 +218,7 @@ export function Editor(props: {
 
           {!locked && (
             <div class="editor-foot">
-              <button type="button" class="icon-button" aria-label="Borrar video" title="Borrar video" onClick={() => setAsking("delete")}>
+              <button type="button" class="button square" aria-label="Borrar video" title="Borrar video" onClick={() => setAsking("delete")}>
                 <Trash2 />
               </button>
               {post.hasFile && (

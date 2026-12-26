@@ -17,7 +17,7 @@ export function Notice({ notice, onClose }: { notice: NoticeData; onClose: () =>
     <div ref={ref} popover="manual" class={`notice ${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>
       {notice.kind === "error" ? <CircleAlert /> : <CircleCheck />}
       <span>{notice.text}</span>
-      <button class="icon-button" aria-label="Cerrar aviso" onClick={onClose}><X /></button>
+      <button class="button square" aria-label="Cerrar aviso" onClick={onClose}><X /></button>
     </div>
   );
 }

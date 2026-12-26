@@ -1,51 +1,48 @@
-import { CircleAlert, LoaderCircle, Pencil, Pin, Plus } from "lucide-preact";
+import { CircleAlert, Clock, LoaderCircle, Pin, Plus } from "lucide-preact";
 import { useState } from "preact/hooks";
 import type { Post } from "../../shared/types";
 import { timeLabel, whenLabel } from "../format";
 import { followsTimetable, needsText } from "../queue";
 import { uploadOf } from "../uploads";
 import { draftOf } from "./Editor";
+import { Cover, Item, textOf } from "./Item";
 
-export const sourceOf = (post: Post) =>
-  uploadOf(post.id)?.preview ?? (post.hasFile ? `/api/posts/${post.id}/video` : null);
-
-/** Fotograma del video, o el tono de la cuenta si no se puede mostrar. */
-export function Cover({ post }: { post: Post }) {
-  const [broken, setBroken] = useState(false);
-  const source = sourceOf(post);
-  if (!source || broken) return <span class="cover-blank" />;
-  return <video src={`${source}#t=0.5`} preload="metadata" muted playsInline tabIndex={-1} onError={() => setBroken(true)} />;
-}
-
-function Badge({ post }: { post: Post }) {
+/** El estado del video, si hay algo que contar. */
+function Chip({ post }: { post: Post }) {
   const upload = uploadOf(post.id);
-  if (post.status === "failed" || upload?.error || (post.status === "uploading" && !upload)) {
-    return <span class="badge alert"><CircleAlert />{post.status === "failed" ? "No ha salido" : "Subida parada"}</span>;
-  }
-  if (post.status === "processing") return <span class="badge"><LoaderCircle class="spin" />Publicándose</span>;
-  if (upload) return <span class="badge">{Math.min(99, Math.floor((upload.sent / post.size) * 100))} %</span>;
-  if (draftOf(post.id) !== undefined) return <span class="badge"><Pencil />Sin guardar</span>;
-  if (needsText(post)) return <span class="badge"><Pencil />Escribir texto</span>;
+  if (post.status === "failed") return <span class="chip alert"><CircleAlert />No ha salido</span>;
+  if (upload?.error || (post.status === "uploading" && !upload)) return <span class="chip alert"><CircleAlert />Subida parada</span>;
+  if (post.status === "processing") return <span class="chip quiet"><LoaderCircle class="spin" />Publicándose</span>;
+  if (upload) return <span class="chip quiet">{Math.min(99, Math.floor((upload.sent / post.size) * 100))} %</span>;
+  if (draftOf(post.id) !== undefined) return <span class="chip warn">Sin guardar</span>;
+  if (needsText(post)) return <span class="chip warn">Escribir texto</span>;
   return null;
 }
 
-export function Card(props: {
+/** Un video que abre su editor: tarjeta en el calendario, fila en las listas. Se arrastra para cambiar el orden. */
+export function PostButton(props: {
   post: Post;
   now: number;
-  /** Muestra también el día, fuera del calendario. */
-  dated?: boolean;
+  look: "card" | "item";
   onOpen: () => void;
   onMove: (id: string, target: string) => void;
 }) {
-  const { post } = props;
+  const { post, look } = props;
   const [over, setOver] = useState(false);
   const movable = followsTimetable(post);
   const upload = uploadOf(post.id);
-  const time = post.status === "queued" && post.expectedAt !== null ? post.expectedAt : null;
+  const time = post.status === "queued" ? post.expectedAt : null;
+  const Icon = post.scheduledAt !== null ? Pin : Clock;
+  const when = time !== null && (
+    <time dateTime={new Date(time).toISOString()}>
+      <Icon aria-label={post.scheduledAt !== null ? "Fecha fija" : undefined} />
+      {look === "card" ? timeLabel(time) : whenLabel(time, props.now)}
+    </time>
+  );
   return (
     <button
       type="button"
-      class={over ? "card over" : "card"}
+      class={`post ${look}${over ? " over" : ""}${post.status === "failed" ? " failed" : ""}`}
       aria-label={`Abrir ${post.filename}`}
       draggable={movable}
       onClick={props.onOpen}
@@ -64,18 +61,17 @@ export function Card(props: {
         if (id !== post.id) props.onMove(id, post.id);
       }}
     >
-      <Cover post={post} />
-      <span class="shade" />
-      {time !== null && (
-        <time dateTime={new Date(time).toISOString()}>
-          {props.dated ? whenLabel(time, props.now) : timeLabel(time)}
-          {post.scheduledAt !== null && <Pin aria-label="fecha fija" />}
-        </time>
+      {look === "card" ? (
+        <>
+          <span class="thumb"><Cover post={post} /></span>
+          <span class="item-body">
+            <span class="item-top">{when}<Chip post={post} /></span>
+            <span class="item-text">{textOf(post)}</span>
+          </span>
+        </>
+      ) : (
+        <Item post={post} lead={when || post.filename} side={<Chip post={post} />} text={post.error ?? (when ? textOf(post) : post.caption || " ")} />
       )}
-      <span class="card-foot">
-        <Badge post={post} />
-        <span class="card-text">{post.caption || (post.noCaption ? "Sin texto" : post.filename)}</span>
-      </span>
       {upload && <span class="upload-bar" style={{ scale: `${upload.sent / post.size} 1` }} />}
     </button>
   );
@@ -84,7 +80,7 @@ export function Card(props: {
 export function FreeTurn({ time, onPick }: { time: number; onPick: () => void }) {
   return (
     <button type="button" class="free" onClick={onPick} aria-label={`Turno libre a las ${timeLabel(time)}. Subir videos`}>
-      <span>{timeLabel(time)}</span>
+      {timeLabel(time)}
       <Plus />
     </button>
   );

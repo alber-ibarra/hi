@@ -79,6 +79,16 @@ es dudosa, se consulta el estado antes de reintentar para no duplicar.
 **Limpieza.** El archivo se borra 3 días después de publicarse; el registro
 queda en el historial.
 
+**Aspecto.** Basado en el proyecto "AI Social Media Management SaaS Dashboard"
+de Behance, elegido como referencia: menú lateral, tarjetas con borde fino,
+botón principal negro y modo claro y oscuro. En el móvil, el menú es una barra
+flotante. No se usan su marca, sus ilustraciones ni su tipografía, que es de
+pago; el panel lleva Instrument Sans, que es libre.
+
+- *Inicio*: qué sale hoy, qué hay que atender y todas las cuentas juntas.
+- *Cuenta*: lo pendiente arriba, los próximos 7 días en calendario con los
+  turnos libres, lo que sale más adelante y lo publicado.
+
 ## Decisiones técnicas (del constructor)
 
 - Un solo Cloudflare Worker sirve la web y la API. D1 guarda los datos, R2 los

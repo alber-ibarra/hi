@@ -18,7 +18,7 @@ export function Dialog(props: { title: string; wide?: boolean; onClose: () => vo
       <div class="dialog-body">
         <header>
           <h2>{props.title}</h2>
-          <button type="button" class="icon-button" aria-label="Cerrar ventana" onClick={() => ref.current?.close()}>
+          <button type="button" class="button square" aria-label="Cerrar ventana" onClick={() => ref.current?.close()}>
             <X />
           </button>
         </header>
