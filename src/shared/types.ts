@@ -14,3 +14,56 @@ export interface Schedule {
   /** Zona horaria IANA, p. ej. "America/Mexico_City". */
   timezone: string;
 }
+
+export type AccountStatus = "connected" | "disconnected";
+
+export interface Account {
+  id: string;
+  username: string;
+  name: string | null;
+  picture: string | null;
+  status: AccountStatus;
+  paused: boolean;
+  schedule: Schedule | null;
+  /** Videos esperando su turno. */
+  queued: number;
+  failed: number;
+  /** Cuándo sale el próximo video, si hay alguno listo. */
+  nextAt: number | null;
+}
+
+/**
+ * uploading → queued → processing → published
+ * y `failed` desde cualquier intento de publicar.
+ */
+export type PostStatus = "uploading" | "queued" | "processing" | "published" | "failed";
+
+export interface Post {
+  id: string;
+  filename: string;
+  size: number;
+  caption: string;
+  /** Marcado para salir sin texto a propósito. */
+  noCaption: boolean;
+  status: PostStatus;
+  /** Fecha propia, si la tiene. */
+  scheduledAt: number | null;
+  /** Cuándo se espera que salga, por fecha propia o por horario. */
+  expectedAt: number | null;
+  hasFile: boolean;
+  error: string | null;
+  permalink: string | null;
+  publishedAt: number | null;
+}
+
+export interface AccountDetail {
+  account: Account;
+  posts: Post[];
+}
+
+export interface PanelState {
+  accounts: Account[];
+  /** Dirección que hay que registrar en la app de Meta. */
+  redirectUri: string;
+  missing: string[];
+}
