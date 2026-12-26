@@ -24,7 +24,9 @@ cambiar un poco con el tiempo.
    `panel-instagram`. Copia su **Database ID** y ponlo en `wrangler.jsonc`:
 
    ```jsonc
-   "d1_databases": [{ "binding": "DB", "database_name": "panel-instagram", "database_id": "aquí-el-id" }],
+   "d1_databases": [
+     { "binding": "DB", "database_name": "panel-instagram", "database_id": "aquí-el-id" }
+   ],
    ```
 
    Hay que hacerlo a mano porque el permiso con el que Cloudflare despliega
